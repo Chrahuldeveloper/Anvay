@@ -8,7 +8,8 @@
     "prebuild": "expo prebuild",
     "lint": "eslint \"**/*.{js,jsx,ts,tsx}\" && prettier -c \"**/*.{js,jsx,ts,tsx,json}\"",
     "format": "eslint \"**/*.{js,jsx,ts,tsx}\" --fix && prettier \"**/*.{js,jsx,ts,tsx,json}\" --write",
-    "web": "expo start --web"
+    "web": "expo start --web",
+    "postinstall": "patch-package"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
@@ -33,22 +34,21 @@
     "expo-sqlite": "~56.0.6",
     "expo-status-bar": "~56.0.4",
     "expo-task-manager": "~56.0.27",
-    "expo-three": "^8.0.0",
+    "expo-three": "^7.0.0",
     "nativewind": "latest",
     "onnxruntime-react-native": "^1.24.3",
     "react": "19.2.3",
     "react-native": "0.85.3",
     "react-native-blob-util": "^1.2.0",
-    "react-native-reanimated": "^4.5.5",
+    "react-native-reanimated": "4.3.1",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-svg": "15.15.4",
-    "react-native-worklets": "^0.10.5",
-    "three": "^0.162.0"
+    "react-native-worklets": "0.8.3",
+    "three": "^0.145.0"
   },
   "devDependencies": {
     "@babel/core": "^7.20.0",
     "@types/react": "~19.2.2",
-    "@types/three": "^0.187.0",
     "eslint": "^9.25.1",
     "eslint-config-expo": "~56.0.4",
     "eslint-config-prettier": "^10.1.2",
@@ -60,8 +60,7 @@
   },
   "overrides": {
     "react-native-reanimated": "$react-native-reanimated",
-    "react-native-worklets": "$react-native-worklets",
-    "postinstall": "patch-package"
+    "react-native-worklets": "$react-native-worklets"
   },
   "main": "node_modules/expo/AppEntry.js",
   "private": true,

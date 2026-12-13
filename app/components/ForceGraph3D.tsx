@@ -31,27 +31,25 @@ type SimNode = {
 };
 type Link = { a: number; b: number; group: number; phase: number };
 
-// Star-like cluster colours: blue giants, nebula pinks, gas teals, sun golds
+// Aurora palette: each collection gets its own light colour
 const PALETTE = [
-  "#8FB8FF", "#FF7AC6", "#5EEAD4", "#FFC86B", "#B794FF",
-  "#7DD3FC", "#FF9F7A", "#A5F3A0", "#F0ABFC", "#93C5FD",
+  "#5EEAD4", "#A78BFA", "#F9A8D4", "#FCD34D", "#7DD3FC",
+  "#86EFAC", "#FDBA74", "#C4B5FD", "#67E8F9", "#F0ABFC",
 ];
 
 const DEFAULT_GROUPS: ImageSource[][] = Array.from({ length: 6 }, (_, g) =>
   Array.from({ length: 4 + (g % 3) * 2 }, (_, i) => `https://picsum.photos/seed/g${g}-${i}/512/512`)
 );
 
-const NODE_SIZE = 16;
-const PHOTO_R = 0.62;
+const NODE_SIZE = 18;
+const CARD_HS = 0.36; // half-size of the glass card inside its plane (uv units)
 const LINK_REST = 14;
 const ROTATE_SPEED = 0.006;
 const FOCUS_DISTANCE = 55;
 const MIN_PHI = 0.25;
 const MAX_PHI = Math.PI - 0.25;
 
-const GALAXY_PARTICLES = 7000;
-const GALAXY_ARMS = 4;
-const GALAXY_SPIN = 5.2; // how tightly the arms wind
+const MOTE_COUNT = 700;
 
 const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 const easeOutBack = (t: number) => {
@@ -59,7 +57,8 @@ const easeOutBack = (t: number) => {
   const u = t - 1;
   return 1 + (c + 1) * u * u * u + c * u * u;
 };
-const galaxyRadius = (G: number) => Math.max(G === 1 ? 0 : 28 + 14 * Math.sqrt(G), 40) * 3;
+// radius of the sphere on which collections are arranged
+const spaceRadius = (G: number) => (G === 1 ? 0 : 40 + 20 * Math.sqrt(G));
 
 
 /* ---------- shaders ---------- */
@@ -82,8 +81,8 @@ const BG_VERT = `
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }`;
 
-// Deep space with a drifting Milky-Way band, dust lanes and faint distant clouds.
-// uCam shifts the clouds as you orbit, so the sky has parallax.
+// Dark midnight backdrop with three slow aurora curtains (teal, violet, rose).
+// uCam shifts them as you orbit, so the sky has parallax.
 const BG_FRAG = `
 uniform float uTime;
 uniform float uAspect;
@@ -93,86 +92,55 @@ ${NOISE}
 void main() {
   vec2 uv = vUv;
   vec2 p = vec2(uv.x * uAspect, uv.y) + uCam;
-  vec3 col = mix(vec3(0.003, 0.004, 0.015), vec3(0.025, 0.015, 0.06), uv.y);
+  vec3 col = mix(vec3(0.012, 0.016, 0.04), vec3(0.03, 0.02, 0.08), uv.y);
+  col += vec3(0.0, 0.06, 0.07) * pow(1.0 - uv.y, 3.0);
 
-  float bd = (uv.y - 0.5) - 0.45 * (uv.x - 0.5) + 0.12 * sin(uCam.x * 2.0);
-  float band = exp(-bd * bd * 14.0);
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i);
+    float t = uTime * (0.05 + 0.02 * fi);
+    float y = 0.55 + 0.1 * fi + 0.12 * sin(p.x * (1.3 + 0.5 * fi) + t * 2.0 + fi * 2.0)
+            + 0.16 * fbm(vec2(p.x * 0.8 + fi * 7.0, t));
+    float d = uv.y - y;
+    // sharp lower edge, long soft fade upward
+    float edge = smoothstep(-0.04, 0.0, d);
+    float fade = exp(-max(d, 0.0) * (3.0 + fi));
+    float ray = 0.35 + 0.65 * noise(vec2(p.x * (10.0 + 4.0 * fi) + t * 3.0, fi * 3.0 + uv.y * 0.6));
+    vec3 c = fi < 0.5 ? vec3(0.1, 0.9, 0.7) : (fi < 1.5 ? vec3(0.5, 0.3, 1.0) : vec3(1.0, 0.4, 0.8));
+    col += c * edge * fade * ray * (0.16 - 0.03 * fi);
+  }
 
-  float n = fbm(p * 2.2 + uTime * 0.004);
-  float n2 = fbm(p * 4.5 - n * 1.6);
-  float dust = smoothstep(0.42, 0.78, n2);
-  vec3 neb = mix(vec3(0.32, 0.1, 0.52), vec3(0.06, 0.32, 0.58), n);
-  col += neb * band * (0.22 + 0.6 * n) * (1.0 - 0.75 * dust);
-  col += vec3(1.0, 0.55, 0.75) * pow(n, 4.0) * 0.45 * band;
-
-  float far = smoothstep(0.55, 0.9, fbm(p * 1.3 + vec2(5.0, 2.0)));
-  col += vec3(0.45, 0.12, 0.38) * far * 0.12;
-
-  col *= 1.0 - 0.45 * smoothstep(0.35, 1.0, distance(uv, vec2(0.5)));
+  col *= 1.0 - 0.5 * smoothstep(0.35, 1.0, distance(uv, vec2(0.5)));
   col += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
   gl_FragColor = vec4(col, 1.0);
 }`;
 
-const STAR_VERT = `
+// Soft drifting bokeh orbs that float through the gallery volume
+const MOTE_VERT = `
 attribute float aSize;
 attribute float aPhase;
-attribute float aBright;
 attribute vec3 aColor;
 uniform float uTime;
 uniform float uPR;
-varying float vTwinkle;
-varying float vBright;
+varying float vTw;
 varying vec3 vColor;
 void main() {
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
-  vTwinkle = 0.5 + 0.5 * sin(uTime * (0.8 + aPhase * 0.3) + aPhase);
-  vBright = aBright;
-  vColor = aColor;
-  gl_PointSize = aSize * uPR * (600.0 / -mv.z) * (1.0 + aBright * 3.0);
-  gl_Position = projectionMatrix * mv;
-}`;
-
-// Bright stars get little diffraction spikes
-const STAR_FRAG = `
-varying float vTwinkle;
-varying float vBright;
-varying vec3 vColor;
-void main() {
-  vec2 pc = gl_PointCoord - 0.5;
-  float d = length(pc);
-  if (d > 0.5) discard;
-  float fall = 1.0 - smoothstep(0.0, 0.5, d);
-  float core = pow(fall, mix(1.0, 7.0, vBright));
-  float spikes = vBright * (max(0.0, 1.0 - abs(pc.x) * 26.0) + max(0.0, 1.0 - abs(pc.y) * 26.0)) * fall;
-  float a = clamp(core + spikes * 0.7, 0.0, 1.0) * mix(0.55, 1.0, vTwinkle);
-  gl_FragColor = vec4(vColor, a);
-}`;
-
-// Spiral galaxy disk. position = (radius, angle, height) in polar form,
-// rotated on the GPU with inner stars orbiting faster than outer ones.
-const GALAXY_VERT = `
-attribute float aSize;
-attribute vec3 aColor;
-uniform float uTime;
-uniform float uPR;
-uniform float uScale;
-varying vec3 vColor;
-void main() {
-  float r = position.x;
-  float ang = position.y + uTime * 0.03 / (0.35 + r);
-  vec3 p = vec3(cos(ang) * r, position.z, sin(ang) * r) * uScale;
+  vec3 p = position + vec3(sin(uTime * 0.11 + aPhase), cos(uTime * 0.13 + aPhase * 1.3), sin(uTime * 0.09 + aPhase * 0.7)) * 8.0;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  vTw = 0.5 + 0.5 * sin(uTime * 0.7 + aPhase * 3.0);
   vColor = aColor;
-  gl_PointSize = max(1.0, aSize * uPR * (220.0 / -mv.z));
+  gl_PointSize = min(aSize * uPR * (500.0 / max(-mv.z, 1.0)), 60.0 * uPR);
   gl_Position = projectionMatrix * mv;
 }`;
 
-const GALAXY_FRAG = `
+const MOTE_FRAG = `
+varying float vTw;
 varying vec3 vColor;
 void main() {
   float d = length(gl_PointCoord - 0.5);
   if (d > 0.5) discard;
-  gl_FragColor = vec4(vColor, pow(1.0 - smoothstep(0.0, 0.5, d), 2.0) * 0.6);
+  float disc = (1.0 - smoothstep(0.3, 0.5, d)) * 0.2;
+  float rim = smoothstep(0.34, 0.46, d) * (1.0 - smoothstep(0.46, 0.5, d)) * 0.35;
+  gl_FragColor = vec4(vColor, (disc + rim) * mix(0.45, 1.0, vTw));
 }`;
 
 const LINE_VERT = `
@@ -210,7 +178,7 @@ const NEBULA_VERT = `
 varying vec2 vUv;
 void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 
-// Wispy gas cloud; uWisp = 0 gives a smooth glow (used for the galactic core)
+// Soft pool of coloured light behind each collection; uWisp = 0 gives a smooth glow
 const NEBULA_FRAG = `
 uniform vec3 uColor;
 uniform float uIntensity;
@@ -240,7 +208,8 @@ void main() {
   gl_Position = projectionMatrix * mv;
 }`;
 
-// Each photo is a little planet: lit from one side, with an atmosphere rim and corona
+// Each photo is a rounded glass card: bright frame in the collection colour,
+// diagonal gloss, a light sweep that glides across, and a soft halo around it.
 const PHOTO_FRAG = `
 uniform sampler2D uMap;
 uniform float uLoaded;
@@ -253,34 +222,35 @@ uniform vec3 uColor;
 uniform vec2 uCover;
 varying vec2 vUv;
 varying float vDepth;
-const float R = ${PHOTO_R.toFixed(2)};
+const float HS = ${CARD_HS.toFixed(2)};
+const float RAD = 0.09;
 void main() {
   vec2 p = vUv - 0.5;
-  float d = length(p) * 2.0;
-  if (d > 1.0) discard;
+  vec2 q = abs(p) - vec2(HS - RAD);
+  float sd = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - RAD;
+  if (sd > 0.14) discard;
 
-  vec3 tex = texture2D(uMap, p / R * uCover + 0.5).rgb;
-  float shimmer = 0.5 + 0.5 * sin(uTime * 2.4 - d * 9.0);
-  vec3 photo = mix(uColor * (0.16 + 0.14 * shimmer), tex, uLoaded);
+  vec3 tex = texture2D(uMap, p / (2.0 * HS) * uCover + 0.5).rgb;
+  float shimmer = 0.5 + 0.5 * sin(uTime * 2.2 - (p.x + p.y) * 9.0);
+  vec3 photo = mix(uColor * (0.14 + 0.14 * shimmer), tex, uLoaded);
 
-  // soft terminator, like a planet lit from the upper left
-  vec2 q = p * 2.0 / R;
-  float light = clamp(0.55 + 0.6 * dot(normalize(q + 1e-4), normalize(vec2(-0.6, 0.8))) * length(q), 0.35, 1.15);
-  photo *= mix(1.0, light, 0.55 - 0.45 * uSelected);
-  float atmo = smoothstep(R * 0.6, R, d);
-  photo = mix(photo, uColor, atmo * 0.35);
+  // glass: gloss in the top-left corner, a travelling sweep, darker rim inside the edge
+  photo += smoothstep(0.1, 0.45, p.y - p.x) * 0.09;
+  float sw = (p.x * 0.8 - p.y * 0.5) - (fract(uTime * 0.12 + uColor.r * 3.0) * 2.4 - 1.2);
+  photo += (1.0 - smoothstep(0.0, 0.07, abs(sw))) * 0.14 * (0.4 + uSelected);
+  photo *= 1.0 - 0.35 * smoothstep(-0.08, 0.0, sd);
 
-  float photoMask = 1.0 - smoothstep(R - 0.015, R, d);
-  float ringW = 0.035 + 0.035 * uSelected;
-  float ring = smoothstep(R - 0.02, R - 0.005, d) * (1.0 - smoothstep(R + ringW - 0.015, R + ringW, d));
-  vec3 ringColor = mix(uColor, vec3(1.0), 0.35 + 0.5 * uSelected);
-  float pulse = 0.85 + 0.15 * sin(uTime * 1.5);
-  float glow = pow(1.0 - smoothstep(R, 1.0, d), 1.6) * (0.38 + 0.7 * uSelected) * pulse;
+  float inside = 1.0 - smoothstep(-0.003, 0.003, sd);
+  float fw = 0.014 + 0.01 * uSelected;
+  float frame = smoothstep(-fw - 0.004, -fw, sd) * (1.0 - smoothstep(-0.002, 0.002, sd));
+  vec3 frameCol = mix(uColor, vec3(1.0), 0.45 + 0.45 * uSelected);
+  float pulse = 0.88 + 0.12 * sin(uTime * 1.5);
+  float glow = exp(-max(sd, 0.0) * mix(22.0, 13.0, uSelected)) * (0.3 + 0.5 * uSelected) * pulse * (1.0 - inside);
 
   vec3 col = uColor;
   float a = glow;
-  col = mix(col, photo, photoMask); a = max(a, photoMask);
-  col = mix(col, ringColor, ring);  a = max(a, ring);
+  col = mix(col, photo, inside); a = max(a, inside);
+  col = mix(col, frameCol, frame); a = max(a, frame);
 
   float fog = 1.0 - smoothstep(uFocus - 30.0, uFocus + 160.0, vDepth);
   col *= mix(0.35, 1.0, fog) * mix(1.0, 0.28, uDim);
@@ -296,16 +266,16 @@ function buildGraph(groups: ImageSource[][]) {
   const links: Link[] = [];
   const members: number[][] = [];
   const G = groups.length;
-  const galR = galaxyRadius(G);
+  const R = spaceRadius(G);
   const anchors = new Float32Array(G * 3);
   const jitter = () => (Math.random() - 0.5) * 12;
 
   groups.forEach((group, g) => {
-    // place each cluster along a spiral arm of the galaxy
-    const rn = G === 1 ? 0 : 0.15 + 0.32 * (g / Math.max(G - 1, 1));
-    const arm = g % GALAXY_ARMS;
-    const ang = (arm * Math.PI * 2) / GALAXY_ARMS + rn * GALAXY_SPIN;
-    const ax = Math.cos(ang) * rn * galR, ay = (Math.random() - 0.5) * 10, az = Math.sin(ang) * rn * galR;
+    // spread the collections evenly over a flattened sphere (Fibonacci layout)
+    const yy = G === 1 ? 0 : 1 - (2 * (g + 0.5)) / G;
+    const rr = Math.sqrt(Math.max(0, 1 - yy * yy));
+    const ang = g * 2.399963;
+    const ax = Math.cos(ang) * rr * R, ay = yy * R * 0.55, az = Math.sin(ang) * rr * R;
     anchors.set([ax, ay, az], g * 3);
 
     const ids: number[] = [];
@@ -327,7 +297,7 @@ function buildGraph(groups: ImageSource[][]) {
     }
   });
 
-  return { nodes, links, members, anchors, galR };
+  return { nodes, links, members, anchors, R };
 }
 
 function stepPhysics(nodes: SimNode[], links: Link[], members: number[][], cen: Float32Array, anchors: Float32Array) {
@@ -375,7 +345,7 @@ function stepPhysics(nodes: SimNode[], links: Link[], members: number[][], cen: 
 
   for (const n of nodes) {
     const g = n.group * 3;
-    // pull toward own cluster, and keep each cluster sitting on its spiral arm
+    // pull toward own cluster, and keep each cluster near its slot on the sphere
     n.vx = (n.vx + (cen[g] - n.x) * 0.012 + (anchors[g] - cen[g]) * 0.004) * 0.86;
     n.vy = (n.vy + (cen[g + 1] - n.y) * 0.012 + (anchors[g + 1] - cen[g + 1]) * 0.004) * 0.86;
     n.vz = (n.vz + (cen[g + 2] - n.z) * 0.012 + (anchors[g + 2] - cen[g + 2]) * 0.004) * 0.86;
@@ -385,41 +355,8 @@ function stepPhysics(nodes: SimNode[], links: Link[], members: number[][], cen: 
   }
 }
 
-function buildGalaxyGeometry() {
-  const pos = new Float32Array(GALAXY_PARTICLES * 3);
-  const col = new Float32Array(GALAXY_PARTICLES * 3);
-  const size = new Float32Array(GALAXY_PARTICLES);
-  const core = new THREE.Color(1.0, 0.78, 0.5);
-  const outer = new THREE.Color(0.42, 0.55, 1.0);
-  const hii = new THREE.Color(1.0, 0.38, 0.72);
-  const tmp = new THREE.Color();
-
-  for (let i = 0; i < GALAXY_PARTICLES; i++) {
-    const arm = i % GALAXY_ARMS;
-    const rn = Math.pow(Math.random(), 1.5);
-    const off = Math.pow(Math.random(), 2.5) * (Math.random() < 0.5 ? -1 : 1) * (0.75 - 0.35 * rn);
-    const ang = (arm * Math.PI * 2) / GALAXY_ARMS + rn * GALAXY_SPIN + off;
-    let h = (Math.random() + Math.random() + Math.random() - 1.5) * 0.04 * (1.2 - rn);
-    if (rn < 0.12) h *= 3; // central bulge
-    pos.set([rn + (Math.random() - 0.5) * 0.03, ang, h], i * 3);
-
-    const isHII = rn > 0.25 && Math.random() < 0.06;
-    tmp.copy(core).lerp(outer, clamp(rn * 1.5, 0, 1));
-    if (isHII) tmp.copy(hii);
-    const b = 0.55 + Math.random() * 0.6;
-    col.set([tmp.r * b, tmp.g * b, tmp.b * b], i * 3);
-    size[i] = (1.1 + Math.random() * 2.2) * (isHII ? 1.8 : 1);
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute("aColor", new THREE.BufferAttribute(col, 3));
-  geo.setAttribute("aSize", new THREE.BufferAttribute(size, 1));
-  return geo;
-}
-
-const STAR_COLORS = [
-  [0.7, 0.8, 1.0], [1.0, 1.0, 1.0], [1.0, 0.92, 0.78], [1.0, 0.78, 0.62], [0.78, 0.86, 1.0],
+const MOTE_COLORS = [
+  [0.37, 0.92, 0.83], [0.65, 0.55, 0.98], [0.98, 0.66, 0.83], [0.99, 0.83, 0.3], [0.49, 0.83, 0.99],
 ];
 
 
@@ -515,13 +452,13 @@ export default function ForceGraph3D({ groups = DEFAULT_GROUPS, onSelect, showHi
 
     const renderer = new Renderer({ gl });
     renderer.setSize(W, H);
-    renderer.setClearColor(0x010208, 1);
+    renderer.setClearColor(0x05060f, 1);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(50, W / H, 0.1, 5000);
     const clock = new THREE.Clock();
 
-    /* deep-space backdrop */
+    /* aurora backdrop */
     const bgMat = new THREE.ShaderMaterial({
       vertexShader: BG_VERT, fragmentShader: BG_FRAG,
       uniforms: { uTime: { value: 0 }, uAspect: { value: W / H }, uCam: { value: new THREE.Vector2() } },
@@ -532,55 +469,42 @@ export default function ForceGraph3D({ groups = DEFAULT_GROUPS, onSelect, showHi
     bg.renderOrder = -10;
     scene.add(bg);
 
-    /* far starfield */
-    const STARS = 1600;
-    const sPos = new Float32Array(STARS * 3), sSize = new Float32Array(STARS), sPhase = new Float32Array(STARS);
-    const sBright = new Float32Array(STARS), sCol = new Float32Array(STARS * 3);
-    for (let i = 0; i < STARS; i++) {
-      const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2;
-      const rr = Math.sqrt(1 - u * u), dist = 900 + Math.random() * 1400;
-      sPos.set([Math.cos(a) * rr * dist, u * dist, Math.sin(a) * rr * dist], i * 3);
-      sSize[i] = 1.0 + Math.random() * 2.6;
-      sPhase[i] = Math.random() * 6.28;
-      sBright[i] = Math.random() < 0.03 ? 1 : 0;
-      sCol.set(STAR_COLORS[Math.floor(Math.random() * STAR_COLORS.length)], i * 3);
-    }
-    const starGeo = new THREE.BufferGeometry();
-    starGeo.setAttribute("position", new THREE.BufferAttribute(sPos, 3));
-    starGeo.setAttribute("aSize", new THREE.BufferAttribute(sSize, 1));
-    starGeo.setAttribute("aPhase", new THREE.BufferAttribute(sPhase, 1));
-    starGeo.setAttribute("aBright", new THREE.BufferAttribute(sBright, 1));
-    starGeo.setAttribute("aColor", new THREE.BufferAttribute(sCol, 3));
-    const starMat = new THREE.ShaderMaterial({
-      vertexShader: STAR_VERT, fragmentShader: STAR_FRAG,
-      uniforms: { uTime: { value: 0 }, uPR: { value: pr } },
-      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    });
-    const stars = new THREE.Points(starGeo, starMat);
-    stars.frustumCulled = false;
-    stars.renderOrder = -6;
-    scene.add(stars);
-
     /* graph */
-    const { nodes, links, members, anchors, galR } = buildGraph(groups);
+    const { nodes, links, members, anchors, R } = buildGraph(groups);
     const N = nodes.length, G = members.length, L = links.length;
     const colors = groups.map((_, g) => new THREE.Color(PALETTE[g % PALETTE.length]));
     const cen = new Float32Array(G * 3);
     const disp = new Float32Array(N * 3);
     const gDim = new Float32Array(G);
 
-    /* spiral galaxy disk */
-    const galaxyMat = new THREE.ShaderMaterial({
-      vertexShader: GALAXY_VERT, fragmentShader: GALAXY_FRAG,
-      uniforms: { uTime: { value: 0 }, uPR: { value: pr }, uScale: { value: galR } },
+    /* floating bokeh light */
+    const mPos = new Float32Array(MOTE_COUNT * 3), mSize = new Float32Array(MOTE_COUNT);
+    const mPhase = new Float32Array(MOTE_COUNT), mCol = new Float32Array(MOTE_COUNT * 3);
+    const moteR = R * 2.2 + 140;
+    for (let i = 0; i < MOTE_COUNT; i++) {
+      const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2;
+      const rr = Math.sqrt(1 - u * u), dist = moteR * (0.25 + 0.75 * Math.cbrt(Math.random()));
+      mPos.set([Math.cos(a) * rr * dist, u * dist, Math.sin(a) * rr * dist], i * 3);
+      mSize[i] = 2 + Math.random() * 7;
+      mPhase[i] = Math.random() * 6.28;
+      mCol.set(MOTE_COLORS[Math.floor(Math.random() * MOTE_COLORS.length)], i * 3);
+    }
+    const moteGeo = new THREE.BufferGeometry();
+    moteGeo.setAttribute("position", new THREE.BufferAttribute(mPos, 3));
+    moteGeo.setAttribute("aSize", new THREE.BufferAttribute(mSize, 1));
+    moteGeo.setAttribute("aPhase", new THREE.BufferAttribute(mPhase, 1));
+    moteGeo.setAttribute("aColor", new THREE.BufferAttribute(mCol, 3));
+    const moteMat = new THREE.ShaderMaterial({
+      vertexShader: MOTE_VERT, fragmentShader: MOTE_FRAG,
+      uniforms: { uTime: { value: 0 }, uPR: { value: pr } },
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     });
-    const galaxy = new THREE.Points(buildGalaxyGeometry(), galaxyMat);
-    galaxy.frustumCulled = false;
-    galaxy.renderOrder = -4;
-    scene.add(galaxy);
+    const motes = new THREE.Points(moteGeo, moteMat);
+    motes.frustumCulled = false;
+    motes.renderOrder = -6;
+    scene.add(motes);
 
-    /* glowing core + faint halo */
+    /* soft light pools */
     const glowGeo = new THREE.PlaneGeometry(1, 1);
     const makeGlow = (color: THREE.Color, intensity: number, wisp: number, seed: number) => {
       const m = new THREE.Mesh(
@@ -598,14 +522,12 @@ export default function ForceGraph3D({ groups = DEFAULT_GROUPS, onSelect, showHi
       scene.add(m);
       return m;
     };
-    const coreGlow = makeGlow(new THREE.Color(1.0, 0.76, 0.45), 0, 0, 0);
-    coreGlow.scale.setScalar(galR * 0.75);
-    const halo = makeGlow(new THREE.Color(0.45, 0.3, 0.9), 0, 0.6, 3.1);
-    halo.scale.setScalar(galR * 2.2);
+    const halo = makeGlow(new THREE.Color(0.3, 0.45, 0.9), 0, 0.6, 3.1);
+    halo.scale.setScalar(R * 3.2 + 160);
 
-    /* cluster nebulae */
-    const nebulae = colors.map((color, g) => {
-      const m = makeGlow(color, 0, 1, g * 7.3 + 1.0);
+    /* one coloured light pool behind each collection */
+    const pools = colors.map((color, g) => {
+      const m = makeGlow(color, 0, 0.55, g * 7.3 + 1.0);
       m.renderOrder = -2;
       return m;
     });
@@ -682,14 +604,14 @@ export default function ForceGraph3D({ groups = DEFAULT_GROUPS, onSelect, showHi
     const nodeSel = new Float32Array(N);
     const raycaster = new THREE.Raycaster();
     const ndc = new THREE.Vector2();
-    const uvCenter = new THREE.Vector2(0.5, 0.5);
 
     c.onTap = (x, y) => {
       ndc.set((x / size.current.w) * 2 - 1, -(y / size.current.h) * 2 + 1);
       raycaster.setFromCamera(ndc, camera);
+      const lim = CARD_HS + 0.02;
       const hit = raycaster
         .intersectObjects(photos, false)
-        .find((h) => h.uv && h.uv.distanceTo(uvCenter) * 2 < PHOTO_R + 0.1 && h.object.scale.x > 0.3);
+        .find((h) => h.uv && Math.abs(h.uv.x - 0.5) < lim && Math.abs(h.uv.y - 0.5) < lim && h.object.scale.x > 0.3);
       const next = hit ? (hit.object.userData.node as number) : -1;
       selected = next === selected ? -1 : next;
       c.zoom = 1;
@@ -709,7 +631,7 @@ export default function ForceGraph3D({ groups = DEFAULT_GROUPS, onSelect, showHi
     const spherical = new THREE.Spherical();
     const camTarget = new THREE.Vector3();
     const wantTarget = new THREE.Vector3();
-    let camRadius = 1400; // starts far outside the galaxy → cinematic fly-in
+    let camRadius = 1400; // starts far away, then glides in
     let boundR = 40;
 
     let frameId = 0;
@@ -755,22 +677,17 @@ export default function ForceGraph3D({ groups = DEFAULT_GROUPS, onSelect, showHi
       }
 
       const intro = clamp((t - 0.6) / 1.6, 0, 1);
-      const focused = selected >= 0 ? 1 : 0;
 
-      // galaxy + core
-      galaxyMat.uniforms.uTime.value = t;
-      coreGlow.quaternion.copy(camera.quaternion);
+      // ambient halo
       halo.quaternion.copy(camera.quaternion);
-      const coreU = (coreGlow.material as THREE.ShaderMaterial).uniforms;
-      coreU.uIntensity.value = (0.75 + 0.08 * Math.sin(t * 0.7)) * clamp(t / 1.2, 0, 1) * (1 - 0.5 * focused);
       const haloU = (halo.material as THREE.ShaderMaterial).uniforms;
-      haloU.uIntensity.value = 0.14 * clamp(t / 1.5, 0, 1);
+      haloU.uIntensity.value = 0.16 * clamp(t / 1.5, 0, 1);
       haloU.uTime.value = t;
 
       members.forEach((ids, g) => {
         let r = 0;
         for (const id of ids) r = Math.max(r, Math.hypot(nodes[id].x - cen[g * 3], nodes[id].y - cen[g * 3 + 1], nodes[id].z - cen[g * 3 + 2]));
-        const m = nebulae[g];
+        const m = pools[g];
         m.position.set(cen[g * 3], cen[g * 3 + 1], cen[g * 3 + 2]);
         m.quaternion.copy(camera.quaternion);
         m.scale.setScalar(r * 3 + 50);
@@ -788,7 +705,11 @@ export default function ForceGraph3D({ groups = DEFAULT_GROUPS, onSelect, showHi
 
         const mesh = photos[i];
         mesh.position.set(disp[i * 3], disp[i * 3 + 1], disp[i * 3 + 2]);
+        // face the camera, with a gentle floating tilt that settles flat when selected
         mesh.quaternion.copy(camera.quaternion);
+        const calm = 1 - nodeSel[i];
+        mesh.rotateY(Math.sin(t * 0.6 + n.phase) * 0.18 * calm);
+        mesh.rotateX(Math.cos(t * 0.5 + n.phase) * 0.1 * calm);
         mesh.scale.setScalar(Math.max(0.0001, nodeScale[i] * appear));
         mesh.renderOrder = i === selected ? 2 : 1;
 
@@ -806,7 +727,7 @@ export default function ForceGraph3D({ groups = DEFAULT_GROUPS, onSelect, showHi
         const ia = l.a * 3, ib = l.b * 3, o = k * 6;
         const col = colors[l.group];
         const lit = (1 - 0.88 * gDim[l.group]) * intro;
-        const li = 0.22 * lit;
+        const li = 0.26 * lit;
         for (let s = 0; s < 3; s++) {
           linePos[o + s] = disp[ia + s];
           linePos[o + 3 + s] = disp[ib + s];
@@ -815,7 +736,7 @@ export default function ForceGraph3D({ groups = DEFAULT_GROUPS, onSelect, showHi
         lineCol[o + 1] = lineCol[o + 4] = col.g * li;
         lineCol[o + 2] = lineCol[o + 5] = col.b * li;
 
-        // stardust travelling along each constellation line
+        // beads of light travelling along each thread
         for (let p = 0; p < 2; p++) {
           const f = (t * 0.18 + l.phase + p * 0.5) % 1;
           const fade = Math.sin(f * Math.PI) * lit;
@@ -833,8 +754,8 @@ export default function ForceGraph3D({ groups = DEFAULT_GROUPS, onSelect, showHi
 
       bgMat.uniforms.uTime.value = t;
       (bgMat.uniforms.uCam.value as THREE.Vector2).set(c.theta * 0.08, c.phi * 0.08);
-      starMat.uniforms.uTime.value = t;
-      stars.rotation.y = t * 0.003;
+      moteMat.uniforms.uTime.value = t;
+      motes.rotation.y = t * 0.006;
 
       renderer.render(scene, camera);
       gl.endFrameEXP();
@@ -893,7 +814,7 @@ export default function ForceGraph3D({ groups = DEFAULT_GROUPS, onSelect, showHi
       )}
 
       <Animated.View pointerEvents="none" style={[styles.hint, { opacity: hintAnim }]}>
-        <Text style={styles.hintText}>Drag to orbit the galaxy, pinch to zoom, tap a photo to fly to it</Text>
+        <Text style={styles.hintText}>Drag to orbit, pinch to zoom, tap a photo to fly to it</Text>
       </Animated.View>
 
       <Animated.View
@@ -908,9 +829,9 @@ export default function ForceGraph3D({ groups = DEFAULT_GROUPS, onSelect, showHi
       >
         <View style={[styles.dot, { backgroundColor: card?.color, shadowColor: card?.color }]} />
         <View style={{ flexShrink: 1 }}>
-          <Text style={styles.cardTitle}>Star system {(card?.group ?? 0) + 1}</Text>
+          <Text style={styles.cardTitle}>Collection {(card?.group ?? 0) + 1}</Text>
           <Text style={styles.cardSub}>
-            {card?.count} similar {card?.count === 1 ? "image" : "images"}. Tap empty space to return to the galaxy.
+            {card?.count} similar {card?.count === 1 ? "photo" : "photos"}. Tap empty space to go back to the full gallery.
           </Text>
         </View>
       </Animated.View>
@@ -919,19 +840,19 @@ export default function ForceGraph3D({ groups = DEFAULT_GROUPS, onSelect, showHi
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, width: "100%", minHeight: "100%", backgroundColor: "#010208" },
+  root: { flex: 1, width: "100%", minHeight: "100%", backgroundColor: "#05060f" },
   error: { position: "absolute", top: 100, left: 20, right: 20, padding: 14, borderRadius: 14, backgroundColor: "rgba(127,29,29,0.85)" },
   errorText: { color: "#FEE2E2", fontSize: 13 },
   hint: { position: "absolute", top: 56, left: 0, right: 0, alignItems: "center" },
   hintText: {
-    color: "rgba(230,226,255,0.8)",
+    color: "rgba(226,248,244,0.85)",
     fontSize: 13,
     letterSpacing: 0.2,
     paddingHorizontal: 16,
     paddingVertical: 8,
     borderRadius: 999,
     overflow: "hidden",
-    backgroundColor: "rgba(140,110,255,0.1)",
+    backgroundColor: "rgba(94,234,212,0.1)",
   },
   card: {
     position: "absolute",
@@ -943,9 +864,9 @@ const styles = StyleSheet.create({
     paddingVertical: 16,
     paddingHorizontal: 18,
     borderRadius: 22,
-    backgroundColor: "rgba(10,8,30,0.78)",
+    backgroundColor: "rgba(8,12,28,0.78)",
     borderWidth: StyleSheet.hairlineWidth,
-    borderColor: "rgba(190,170,255,0.3)",
+    borderColor: "rgba(170,230,230,0.3)",
   },
   dot: {
     width: 12,
@@ -956,6 +877,6 @@ const styles = StyleSheet.create({
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 0 },
   },
-  cardTitle: { color: "#F5F3FF", fontSize: 17, fontWeight: "600" },
-  cardSub: { color: "rgba(226,226,255,0.62)", fontSize: 13, marginTop: 2 },
+  cardTitle: { color: "#F0FDFA", fontSize: 17, fontWeight: "600" },
+  cardSub: { color: "rgba(220,240,245,0.62)", fontSize: 13, marginTop: 2 },
 });

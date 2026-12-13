@@ -12,16 +12,20 @@ import Animated, {
   FadeInDown,
   LinearTransition,
   Easing,
+  useSharedValue,
+  useAnimatedStyle,
+  withRepeat,
+  withTiming,
+  withDelay,
+  interpolate,
 } from 'react-native-reanimated';
 
 import { Skia, AlphaType, ColorType } from '@shopify/react-native-skia';
 import FaceDetection from '@react-native-ml-kit/face-detection';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import ForceGraph3D from './ForceGraph3D';
-import * as ort from "onnxruntime-react-native";
-import { Asset } from "expo-asset";
-import * as FileSystem from "expo-file-system/legacy";
-
+import * as ort from 'onnxruntime-react-native';
+import { Asset } from 'expo-asset';
 
 cssInterop(LinearGradient, { className: 'style' });
 
@@ -35,7 +39,6 @@ const fade = (delay = 0, duration = 600) =>
   FadeIn.delay(delay).duration(duration).easing(EASE);
 
 const settle = LinearTransition.duration(380).easing(EASE);
-
 
 const Background = () => (
   <View pointerEvents="none" className="absolute inset-0">
@@ -53,14 +56,13 @@ const Background = () => (
   </View>
 );
 
-
 const Header = () => (
   <Animated.View
     entering={fade(0, 700)}
     className="flex-row items-center justify-between px-7 pt-3"
   >
     <Text className={`text-[26px] tracking-[-0.8px] text-[#F3EFE8] ${SERIF}`}>
-      Parallax
+      Anvay
     </Text>
 
     <View className="flex-row items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] py-2 pl-2.5 pr-3.5">
@@ -69,7 +71,6 @@ const Header = () => (
     </View>
   </Animated.View>
 );
-
 
 const Frame = ({
   rotate,
@@ -228,7 +229,6 @@ const Cell = ({
   </Animated.View>
 );
 
-
 const Selection = ({
   images,
   onAdd,
@@ -370,8 +370,9 @@ const BottomBar = ({
 
         <View className="mt-0.5 flex-row items-center gap-1.5">
           <View
-            className={`h-1.5 w-1.5 rounded-full ${ready ? 'bg-[#8FE3B0]' : 'bg-[#B9AAFF]'
-              }`}
+            className={`h-1.5 w-1.5 rounded-full ${
+              ready ? 'bg-[#8FE3B0]' : 'bg-[#B9AAFF]'
+            }`}
           />
           <Text className="text-[11px] text-[#8B8795]">
             {ready ? 'Ready' : 'Preparing model'}
@@ -390,37 +391,199 @@ const BottomBar = ({
   </Animated.View>
 );
 
+/* ------------------------------------------------------------------ */
+/* Loader                                                              */
+/* ------------------------------------------------------------------ */
 
+const Ring = ({ delay }: { delay: number }) => {
+  const p = useSharedValue(0);
 
+  useEffect(() => {
+    p.value = withDelay(
+      delay,
+      withRepeat(
+        withTiming(1, { duration: 2800, easing: Easing.out(Easing.quad) }),
+        -1,
+        false
+      )
+    );
+  }, []);
+
+  const style = useAnimatedStyle(() => ({
+    opacity: interpolate(p.value, [0, 1], [0.35, 0]),
+    transform: [{ scale: interpolate(p.value, [0, 1], [1, 2.1]) }],
+  }));
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={style}
+      className="absolute h-[150px] w-[150px] rounded-full border border-[#B9AAFF]"
+    />
+  );
+};
+
+const Orbit = () => {
+  const r = useSharedValue(0);
+
+  useEffect(() => {
+    r.value = withRepeat(
+      withTiming(360, { duration: 2400, easing: Easing.linear }),
+      -1,
+      false
+    );
+  }, []);
+
+  const style = useAnimatedStyle(() => ({
+    transform: [{ rotate: `${r.value}deg` }],
+  }));
+
+  return (
+    <>
+      <View className="absolute h-[186px] w-[186px] rounded-full border border-white/10" />
+      <Animated.View
+        pointerEvents="none"
+        style={style}
+        className="absolute h-[186px] w-[186px] items-center"
+      >
+        <View
+          className="-mt-[5px] h-2.5 w-2.5 rounded-full bg-[#B9AAFF]"
+          style={{
+            shadowColor: '#B9AAFF',
+            shadowOpacity: 0.9,
+            shadowRadius: 10,
+            shadowOffset: { width: 0, height: 0 },
+            elevation: 8,
+          }}
+        />
+      </Animated.View>
+    </>
+  );
+};
+
+const ProgressBar = ({ value }: { value: number }) => {
+  const w = useSharedValue(0);
+
+  useEffect(() => {
+    w.value = withTiming(value, { duration: 350, easing: EASE });
+  }, [value]);
+
+  const style = useAnimatedStyle(() => ({ width: `${w.value * 100}%` }));
+
+  return (
+    <View className="h-[3px] w-full overflow-hidden rounded-full bg-white/10">
+      <Animated.View style={style} className="h-full rounded-full bg-[#F3EFE8]" />
+    </View>
+  );
+};
+
+type Progress = { done: number; total: number; stage: string; uri: string };
+
+const Loader = ({ done, total, stage, uri }: Progress) => (
+  <Animated.View
+    entering={FadeIn.duration(450).easing(EASE)}
+    exiting={FadeOut.duration(300).easing(EASE)}
+    className="absolute inset-0 items-center justify-center bg-[#0A0A0F] px-10"
+  >
+    <Background />
+
+    <View className="h-[330px] w-full items-center justify-center">
+      <Ring delay={0} />
+      <Ring delay={930} />
+      <Ring delay={1860} />
+      <Orbit />
+
+      <View
+        className="h-[150px] w-[150px] overflow-hidden rounded-full border border-white/15 bg-[#15151C]"
+        style={{
+          shadowColor: '#B9AAFF',
+          shadowOpacity: 0.3,
+          shadowRadius: 30,
+          elevation: 12,
+        }}
+      >
+        {!!uri && (
+          <Animated.Image
+            key={uri}
+            source={{ uri }}
+            entering={FadeIn.duration(350)}
+            exiting={FadeOut.duration(250)}
+            className="absolute h-full w-full"
+            resizeMode="cover"
+          />
+        )}
+        <View className="absolute inset-0 bg-black/20" />
+      </View>
+    </View>
+
+    <Animated.View entering={reveal(150, 700)} className="w-full items-center">
+      <Text className={`text-[34px] tracking-[-1px] text-[#F3EFE8] ${SERIF}`}>
+        Reading your photos
+      </Text>
+
+      <Animated.Text
+        key={stage}
+        entering={FadeIn.duration(300)}
+        className="mt-2 text-[14px] text-[#8B8795]"
+      >
+        {stage}
+      </Animated.Text>
+
+      <View className="mt-8 w-full max-w-[280px]">
+        <ProgressBar value={total ? done / total : 0} />
+        <View className="mt-3 flex-row justify-between">
+          <Text className="text-[12px] text-[#8B8795]">
+            {Math.min(done + 1, total)} of {total}
+          </Text>
+          <Text className="text-[12px] text-[#8B8795]">
+            {total ? Math.round((done / total) * 100) : 0}%
+          </Text>
+        </View>
+      </View>
+
+      <View className="mt-10 flex-row items-center gap-1.5">
+        <Ionicons name="lock-closed" size={11} color="#B9AAFF" />
+        <Text className="text-[12px] text-[#8B8795]">Processed on this device</Text>
+      </View>
+    </Animated.View>
+  </Animated.View>
+);
+
+/* ------------------------------------------------------------------ */
+/* Home                                                                */
+/* ------------------------------------------------------------------ */
 
 export const Home = () => {
-
-
-
-
   const [images, setImages] = useState<string[]>([]);
-  const [grp, setgrp] = useState<string[][]>([])
+  const [grp, setgrp] = useState<string[][]>([]);
   const [modelReady, setModelReady] = useState(false);
 
+  const [processing, setProcessing] = useState(false);
+  const [progress, setProgress] = useState<Progress>({
+    done: 0,
+    total: 0,
+    stage: '',
+    uri: '',
+  });
 
-  const sessionRef = useRef<ort.InferenceSession>(null)
+  const sessionRef = useRef<ort.InferenceSession | null>(null);
 
+  // lets React paint between heavy steps
+  const tick = () => new Promise<void>((r) => setTimeout(r, 30));
 
   useEffect(() => {
     async function loadArcFace() {
       try {
-        console.log("Loading ArcFace...");
+        console.log('Loading ArcFace...');
 
-        const modelAsset = Asset.fromModule(
-          require("../assets/models/arc.onnx")
-        );
+        const modelAsset = Asset.fromModule(require('../assets/models/arc.onnx'));
 
         await modelAsset.downloadAsync();
 
         const modelPath = modelAsset.localUri;
 
         if (!modelPath) {
-          throw new Error("ArcFace model path not found");
+          throw new Error('ArcFace model path not found');
         }
 
         const session = await ort.InferenceSession.create(modelPath);
@@ -428,11 +591,9 @@ export const Home = () => {
         sessionRef.current = session;
         setModelReady(true);
 
-        console.log("ArcFace model loaded!");
-        console.log("Inputs:", session.inputNames);
-        console.log("Outputs:", session.outputNames);
+        console.log('ArcFace model loaded!');
       } catch (error) {
-        console.error("ArcFace loading failed:", error);
+        console.error('ArcFace loading failed:', error);
         setModelReady(false);
       }
     }
@@ -505,51 +666,37 @@ export const Home = () => {
     };
   };
 
-
   const cosineSimilarity = (a: Float32Array, b: Float32Array) => {
+    let dot = 0;
+    let normA = 0;
+    let normB = 0;
 
-    try {
-
-      let dot = 0;
-      let normA = 0;
-      let normB = 0;
-
-      for (let i = 0; i < a.length; i++) {
-        dot += a[i] * b[i];
-        normA += a[i] * a[i];
-        normB += b[i] * b[i];
-      }
-
-      return dot / (Math.sqrt(normA) * Math.sqrt(normB));
-
-    } catch (error) {
-      console.log(error)
+    for (let i = 0; i < a.length; i++) {
+      dot += a[i] * b[i];
+      normA += a[i] * a[i];
+      normB += b[i] * b[i];
     }
 
-  }
+    return dot / (Math.sqrt(normA) * Math.sqrt(normB));
+  };
 
-
-  function groupImages(images: string[], embeddings: Float32Array[]) {
+  function groupImages(imgs: string[], embeddings: Float32Array[]) {
     const groups: string[][] = [];
     const visited: boolean[] = [];
 
-    for (let i = 0; i < images.length; i++) {
+    for (let i = 0; i < imgs.length; i++) {
       if (visited[i] === true) continue;
 
-      const currentGroup = [images[i]];
+      const currentGroup = [imgs[i]];
       visited[i] = true;
 
-      for (let j = i + 1; j < images.length; j++) {
+      for (let j = i + 1; j < imgs.length; j++) {
         if (visited[j] === true) continue;
 
-        const score = cosineSimilarity(embeddings[i], embeddings[j])!;
-        console.log(
-  "Similarity between photo 1 and 2:",
-  cosineSimilarity(embeddings[0], embeddings[1])
-);
+        const score = cosineSimilarity(embeddings[i], embeddings[j]);
 
-        if (score >= 0.40) {
-          currentGroup.push(images[j]);
+        if (score >= 0.4) {
+          currentGroup.push(imgs[j]);
           visited[j] = true;
         }
       }
@@ -560,60 +707,41 @@ export const Home = () => {
     return groups;
   }
 
-
-
   const getFaceEmbedding = async (uri: string) => {
     try {
-
-      const currentSession = sessionRef.current
+      const currentSession = sessionRef.current;
 
       if (!currentSession) {
-        console.log("model not loaded ")
+        console.log('model not loaded');
+        return undefined;
       }
 
-
-      const imageBuffer = await uriToBuffer(uri)
+      const imageBuffer = await uriToBuffer(uri);
 
       if (imageBuffer.width !== 112 || imageBuffer.height !== 112) {
-        throw new Error(`Expected 112x112 image, got ${imageBuffer.width}x${imageBuffer.height}`);
+        throw new Error(
+          `Expected 112x112 image, got ${imageBuffer.width}x${imageBuffer.height}`
+        );
       }
 
-      const inputArray = new Float32Array(112 * 112 * 3)
+      const inputArray = new Float32Array(112 * 112 * 3);
 
       for (let i = 0; i < 112 * 112; i++) {
         const rgbaIndex = i * 4;
         const rgbIndex = i * 3;
 
-        inputArray[rgbIndex] =
-          (imageBuffer.data[rgbaIndex] - 127.5) / 128;
-
-        inputArray[rgbIndex + 1] =
-          (imageBuffer.data[rgbaIndex + 1] - 127.5) / 128;
-
-        inputArray[rgbIndex + 2] =
-          (imageBuffer.data[rgbaIndex + 2] - 127.5) / 128;
+        inputArray[rgbIndex] = (imageBuffer.data[rgbaIndex] - 127.5) / 128;
+        inputArray[rgbIndex + 1] = (imageBuffer.data[rgbaIndex + 1] - 127.5) / 128;
+        inputArray[rgbIndex + 2] = (imageBuffer.data[rgbaIndex + 2] - 127.5) / 128;
       }
 
-      const tensor = new ort.Tensor(
-        'float32',
-        inputArray,
-        [1, 112, 112, 3]
-      )
+      const tensor = new ort.Tensor('float32', inputArray, [1, 112, 112, 3]);
 
-      const res = await currentSession?.run({
+      const res = await currentSession.run({
         [currentSession.inputNames[0]]: tensor,
-      })
+      });
 
-
-      const output = res!.embedding;
-
-      console.log("Embedding length:", output.dims);
-      console.log("First 10 values:", Array.from(output.data).slice(0, 10));
-
-      const rawEmbedding = res![
-        currentSession!.outputNames[0]
-      ].data as Float32Array;
-
+      const rawEmbedding = res[currentSession.outputNames[0]].data as Float32Array;
 
       let magnitude = 0;
 
@@ -623,112 +751,131 @@ export const Home = () => {
 
       magnitude = Math.sqrt(magnitude);
 
-      const embedding = Float32Array.from(
-        rawEmbedding,
-        value => value / magnitude
-      );
-
-      return embedding;
-
+      return Float32Array.from(rawEmbedding, (value) => value / magnitude);
     } catch (error) {
-      console.log(error)
-    }
-
-
-  }
-
-  const continueAction = async () => {
-    try {
-        if (!modelReady || !sessionRef.current) {
-          console.log("Please wait. ArcFace model is still loading.");
-          return;
-        }
-
-      const embeddings: Float32Array[] = [];
-      const validImages: string[] = [];
-
-      for (const uri of images) {
-        const faces = await FaceDetection.detect(uri, {
-          landmarkMode: 'all',
-          contourMode: 'none',
-          classificationMode: 'all',
-          performanceMode: 'fast',
-        });
-
-        console.log(faces)
-
-        const { left, top, width, height } = faces[0].frame;
-
-        const context = ImageManipulator.manipulate(uri,);
-
-        context.crop({
-          originX: Math.max(0, left),
-          originY: Math.max(0, top),
-          width,
-          height,
-        });
-
-        context.resize({
-          width: 112,
-          height: 112,
-        })
-
-        const renderedImage = await context.renderAsync()
-
-        const cropped = await renderedImage.saveAsync({
-          format: SaveFormat.JPEG
-        })
-
-        const embedding = await getFaceEmbedding(cropped.uri);
-
-        embeddings.push(embedding!);
-        validImages.push(uri);
-        console.log("Successfully processed:", uri);
-
-      }
-      const groupedImages = groupImages(validImages, embeddings);
-      console.log('Grouped Images:', groupedImages);
-      setgrp(groupedImages)
-    } catch (error) {
-      console.error('Embedding failed:', error);
+      console.log(error);
+      return undefined;
     }
   };
 
+  const continueAction = async () => {
+    if (processing) return;
+
+    if (!modelReady || !sessionRef.current) {
+      console.log('Please wait. ArcFace model is still loading.');
+      return;
+    }
+
+    const startedAt = Date.now();
+    setProcessing(true);
+    setProgress({ done: 0, total: images.length, stage: 'Starting up', uri: images[0] });
+    await tick();
+
+    try {
+      const embeddings: Float32Array[] = [];
+      const validImages: string[] = [];
+
+      for (let i = 0; i < images.length; i++) {
+        const uri = images[i];
+
+        setProgress({ done: i, total: images.length, stage: 'Finding faces', uri });
+        await tick();
+
+        try {
+          const faces = await FaceDetection.detect(uri, {
+            landmarkMode: 'all',
+            contourMode: 'none',
+            classificationMode: 'all',
+            performanceMode: 'fast',
+          });
+
+          if (!faces.length) {
+            console.log('No face found, skipping:', uri);
+            continue;
+          }
+
+          const { left, top, width, height } = faces[0].frame;
+
+          const context = ImageManipulator.manipulate(uri);
+
+          context.crop({
+            originX: Math.max(0, left),
+            originY: Math.max(0, top),
+            width,
+            height,
+          });
+
+          context.resize({ width: 112, height: 112 });
+
+          const rendered = await context.renderAsync();
+          const cropped = await rendered.saveAsync({ format: SaveFormat.JPEG });
+
+          setProgress({ done: i, total: images.length, stage: 'Reading features', uri });
+          await tick();
+
+          const embedding = await getFaceEmbedding(cropped.uri);
+          if (!embedding) continue;
+
+          embeddings.push(embedding);
+          validImages.push(uri);
+        } catch (e) {
+          console.log('Skipping image after error:', uri, e);
+        }
+      }
+
+      setProgress({
+        done: images.length,
+        total: images.length,
+        stage: 'Finding connections',
+        uri: images[images.length - 1],
+      });
+      await tick();
+
+      const groupedImages = groupImages(validImages, embeddings);
+
+      const elapsed = Date.now() - startedAt;
+      if (elapsed < 1200) await new Promise((r) => setTimeout(r, 1200 - elapsed));
+
+      setgrp(groupedImages);
+    } catch (error) {
+      console.error('Embedding failed:', error);
+    } finally {
+      setProcessing(false);
+    }
+  };
 
   return (
     <>
+      {grp.length > 0 ? (
+        <ForceGraph3D groups={grp} />
+      ) : (
+        <View className="flex-1 bg-[#0A0A0F] pt-14">
+          <Background />
 
-      {
-        grp.length > 0 ?
-          <ForceGraph3D groups={grp} />
-          : <>
-            <View className="flex-1 bg-[#0A0A0F] pt-14">
-              <Background />
+          <Header />
 
-              <Header />
+          {hasImages ? (
+            <Selection
+              images={images}
+              onAdd={pickImages}
+              onRemove={remove}
+              onClear={clear}
+            />
+          ) : (
+            <Empty onPick={pickImages} />
+          )}
 
-              {hasImages ? (
-                <Selection
-                  images={images}
-                  onAdd={pickImages}
-                  onRemove={remove}
-                  onClear={clear}
-                />
-              ) : (
-                <Empty onPick={pickImages} />
-              )}
+          {hasImages && (
+            <BottomBar
+              images={images}
+              onContinue={continueAction}
+              ready={modelReady}
+            />
+          )}
 
-              {hasImages && (
-                <BottomBar
-                  images={images}
-                  onContinue={continueAction}
-                  ready={modelReady}
-                />
-              )}
-
-            </View>
-          </>
-      }
+          {processing && <Loader {...progress} />}
+        </View>
+      )}
     </>
   );
 };
