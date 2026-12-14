@@ -1,160 +1,290 @@
-
 import { Bricolage_Grotesque, Instrument_Sans } from "next/font/google";
 
 const display = Bricolage_Grotesque({
   subsets: ["latin"],
+  weight: ["500", "700"],
   variable: "--font-display",
 });
-
-const sans = Instrument_Sans({
+const body = Instrument_Sans({
   subsets: ["latin"],
-  variable: "--font-sans",
+  weight: ["400", "500", "600"],
+  variable: "--font-body",
 });
 
+const MAIN = "linear-gradient(120deg,#06B6D4 0%,#38BDF8 50%,#BAE6FD 100%)";
+const AMBER = "linear-gradient(120deg,#FDE68A 0%,#FBBF24 50%,#F59E0B 100%)";
+const INK = "#031018"; 
+
 const photos = [
-  "https://images.unsplash.com/photo-1470770841072-f978cf4d019e?w=500",
-  "https://images.unsplash.com/photo-1518837695005-2083093ee35b?w=500",
-  "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?w=500",
-  "https://images.unsplash.com/photo-1519681393784-d120267933ba?w=500",
-  "https://images.unsplash.com/photo-1470252649378-9c29740c9fa8?w=500",
-  "https://images.unsplash.com/photo-1501785888041-af3ef285b470?w=500",
-  "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=500",
-  "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?w=500",
-  "https://images.unsplash.com/photo-1469474968028-56623f02e42e?w=500",
-  "https://images.unsplash.com/photo-1490750967868-88aa4486c946?w=500",
-  "https://images.unsplash.com/photo-1500534623283-312aade485b7?w=500",
-  "https://images.unsplash.com/photo-1472396961693-142e6e269027?w=500",
+  "linear-gradient(160deg,#FFE0B0 0%,#F59E4B 50%,#7A3B12 100%)",
+  "linear-gradient(180deg,#BDEBF2 0%,#3FA9C4 55%,#0F4A63 100%)",
+  "linear-gradient(160deg,#F3E6C4 0%,#C99A5B 55%,#4E3A22 100%)",
+  "linear-gradient(170deg,#D3EBD4 0%,#6FB48A 55%,#1F5043 100%)",
+  "linear-gradient(160deg,#DCE7F5 0%,#7FA0D6 55%,#243A66 100%)",
+];
+
+const sources = [
+  { name: "Gallery", c: "#22D3EE" },
+  { name: "Camera", c: "#FBBF24" },
+  { name: "Drive", c: "#3B82F6" },
+  { name: "Link", c: "#2DD4BF" },
+];
+
+const files = [
+  { name: "IMG_2841.heic", size: "4.2 MB", p: 100, g: photos[0], n: "01" },
+  { name: "hampi-sunset.jpg", size: "2.8 MB", p: 72, g: photos[1], n: "02" },
+  { name: "family-diwali.png", size: "6.1 MB", p: 34, g: photos[2], n: "03" },
+];
+
+const nodes: [number, number, number, boolean?][] = [
+  [120, 140, 5], [260, 90, 3], [380, 210, 6], [520, 120, 4], [660, 70, 3],
+  [780, 190, 9, true], [930, 110, 4], [1060, 200, 5], [1120, 60, 3],
+  [200, 330, 4], [350, 420, 9, true], [520, 360, 4], [690, 330, 5],
+  [860, 400, 4], [1010, 350, 9, true], [1130, 440, 3],
+  [150, 560, 3], [320, 640, 5], [500, 580, 4], [700, 650, 3],
+  [880, 600, 5], [1050, 620, 4],
+];
+const links: [number, number][] = [
+  [0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,7],[7,8],[2,10],[2,9],[9,10],[10,11],
+  [11,3],[11,12],[12,5],[12,13],[13,14],[14,7],[14,15],[10,17],[17,16],[17,18],
+  [18,11],[18,19],[19,20],[20,13],[20,21],[21,14],[0,9],[5,13],
+];
+
+function Logo() {
+  return (
+    <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden>
+      <path d="M8 22L16 8l8 14" stroke="#38BDF8" strokeWidth="1.8" strokeLinejoin="round" opacity="0.8" />
+      <path d="M8 22h16" stroke="#38BDF8" strokeWidth="1.8" opacity="0.8" />
+      <circle cx="16" cy="8" r="3.6" fill="#FBBF24" />
+      <circle cx="8" cy="22" r="3.6" fill="#E6F1FA" />
+      <circle cx="24" cy="22" r="3.6" fill="#38BDF8" />
+    </svg>
+  );
+}
+
+function Check() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={INK} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5 12.5l4.5 4.5L19 7.5" />
+    </svg>
+  );
+}
+
+const mini = [
+  { x: 48, y: 42, g: photos[1], s: 46 },
+  { x: 62, y: 118, g: photos[3], s: 38 },
+  { x: 246, y: 36, g: photos[0], s: 48 },
+  { x: 258, y: 112, g: photos[4], s: 40 },
+  { x: 150, y: 14, g: photos[2], s: 34 },
+];
+const miniLinks: [number, number, number, number][] = [
+  [150, 78, 48, 42], [150, 78, 62, 118], [150, 78, 246, 36], [150, 78, 258, 112], [150, 78, 150, 14],
+  [48, 42, 62, 118], [246, 36, 258, 112], [150, 14, 246, 36], [48, 42, 150, 14],
 ];
 
 export default function Home() {
   return (
-    <main className={`${display.variable} ${sans.variable} min-h-screen bg-[#111012] font-[family-name:var(--font-sans)] text-[#f5f0eb]`}>
-      <div className="mx-auto min-h-screen max-w-[1100px] px-5 pb-10 pt-7 sm:px-10 sm:pt-10">
+    <main
+      className={`${display.variable} ${body.variable} relative min-h-screen overflow-hidden bg-[#030712] text-[#E6F1FA] antialiased`}
+      style={{ fontFamily: "var(--font-body), system-ui, sans-serif", colorScheme: "dark" }}
+    >
+      <div className="pointer-events-none absolute -right-40 -top-40 h-[720px] w-[720px] rounded-full bg-[#0EA5E9] opacity-[0.20] blur-[160px]" />
+      <div className="pointer-events-none absolute -bottom-48 -left-32 h-[560px] w-[560px] rounded-full bg-[#1D4ED8] opacity-[0.22] blur-[160px]" />
+      <div className="pointer-events-none absolute right-[30%] top-[45%] h-[300px] w-[300px] rounded-full bg-[#FBBF24] opacity-[0.05] blur-[130px]" />
 
-        <header className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#d9b88f] text-[#17120f]">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
-                <rect x="3" y="3" width="18" height="18" rx="4" />
-                <circle cx="8.5" cy="8.5" r="1.5" />
-                <path d="m21 15-5-5L5 21" />
-              </svg>
-            </div>
-            <span className="font-[family-name:var(--font-display)] text-xl font-bold tracking-tight">
-              anvay<span className="text-[#d9b88f]">.</span>
-            </span>
-          </div>
-          <span className="text-xs tracking-[0.15em] text-[#827b7a] uppercase">
-            Your visual space
+      <svg
+        className="pointer-events-none absolute inset-0 h-full w-full opacity-70"
+        viewBox="0 0 1200 800"
+        preserveAspectRatio="xMidYMid slice"
+        aria-hidden
+      >
+        <defs>
+          <filter id="glow" x="-200%" y="-200%" width="500%" height="500%">
+            <feGaussianBlur stdDeviation="4" />
+          </filter>
+          <radialGradient id="fade" cx="50%" cy="45%" r="70%">
+            <stop offset="0%" stopColor="#fff" stopOpacity="1" />
+            <stop offset="100%" stopColor="#fff" stopOpacity="0.15" />
+          </radialGradient>
+          <mask id="m"><rect width="1200" height="800" fill="url(#fade)" /></mask>
+        </defs>
+        <g mask="url(#m)">
+          {links.map(([a, b], i) => (
+            <line key={i} x1={nodes[a][0]} y1={nodes[a][1]} x2={nodes[b][0]} y2={nodes[b][1]} stroke="#38BDF8" strokeOpacity="0.22" strokeWidth="1" />
+          ))}
+          {nodes.map(([x, y, r, hub], i) => (
+            <g key={i}>
+              <circle cx={x} cy={y} r={r * 2.2} fill={hub ? "#FBBF24" : "#38BDF8"} opacity="0.55" filter="url(#glow)" />
+              <circle cx={x} cy={y} r={r} fill={hub ? "#FDE68A" : "#BAE6FD"} />
+            </g>
+          ))}
+        </g>
+      </svg>
+
+      <header className="relative z-10 mx-auto flex max-w-7xl items-center justify-between px-6 py-6 lg:px-10">
+        <div className="flex items-center gap-2.5">
+          <Logo />
+          <span className="text-[22px] font-bold tracking-tight" style={{ fontFamily: "var(--font-display)" }}>
+            Anvay
           </span>
-        </header>
-
-        <section className="mx-auto mt-16 max-w-2xl text-center sm:mt-24">
-          <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-[#d9b88f]/20 bg-[#d9b88f]/[0.07] px-4 py-2">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#d9b88f]" />
-            <span className="text-[10px] font-medium tracking-[0.2em] text-[#d9b88f] uppercase">
-              A home for your memories
-            </span>
+        </div>
+        <nav className="hidden items-center gap-9 text-[15px] font-medium text-[#8AA0B8] md:flex">
+          <a className="text-[#E6F1FA]" href="#">Upload</a>
+          <a className="transition hover:text-[#E6F1FA]" href="#">Graph</a>
+          <a className="transition hover:text-[#E6F1FA]" href="#">Shared</a>
+        </nav>
+        <div className="flex items-center gap-3">
+          <button className="hidden rounded-full border border-white/10 bg-white/[0.04] px-5 py-2.5 text-sm font-medium backdrop-blur transition hover:bg-white/[0.09] sm:block">
+            Help
+          </button>
+          <div className="grid h-10 w-10 place-items-center rounded-full text-sm font-bold" style={{ background: AMBER, color: INK }}>
+            A
           </div>
+        </div>
+      </header>
 
-          <h1 className="font-[family-name:var(--font-display)] text-5xl leading-[1.05] font-semibold tracking-[-0.06em] sm:text-7xl">
-            Every picture.
-            <br />
-            <span className="text-[#d9b88f] italic">A little piece of you.</span>
+      <section className="relative z-10 mx-auto grid max-w-7xl gap-16 px-6 pb-24 pt-6 lg:grid-cols-[1fr_580px] lg:items-center lg:gap-12 lg:px-10 lg:pt-12">
+        <div className="max-w-xl">
+          <span className="inline-flex items-center gap-2 rounded-full border border-[#38BDF8]/25 bg-[#38BDF8]/[0.07] py-1.5 pl-3 pr-4 text-[13px] font-medium text-[#BAE6FD] backdrop-blur">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full rounded-full bg-[#38BDF8] opacity-60 blur-[2px]" />
+              <span className="relative h-2 w-2 rounded-full bg-[#BAE6FD]" />
+            </span>
+            3D photo graph
+          </span>
+
+          <h1 className="mt-7 text-[52px] font-bold leading-[1.02] tracking-[-0.035em] sm:text-[68px]" style={{ fontFamily: "var(--font-display)" }}>
+            Every photo is a{" "}
+            <span className="bg-clip-text text-transparent" style={{ backgroundImage: MAIN }}>
+              node.
+            </span>
           </h1>
 
-          <p className="mx-auto mt-6 max-w-md text-sm leading-7 text-[#9b9291] sm:text-base">
-            Bring your favourite moments together. Choose photos from your
-            device and give them a beautiful place to live.
+          <p className="mt-6 max-w-md text-[18px] leading-relaxed text-[#8AA0B8]">
+            Pick photos from your gallery and Anvay links them into a living 3D
+            graph you can orbit, zoom and explore.
           </p>
-        </section>
 
-        <section className="mx-auto mt-12 max-w-3xl sm:mt-16">
-          <div className="group relative overflow-hidden rounded-[28px] border border-dashed border-[#d9b88f]/35 bg-gradient-to-br from-[#d9b88f]/[0.08] via-[#211d20] to-[#211d20] px-6 py-12 text-center transition hover:border-[#d9b88f]/60 sm:rounded-[36px] sm:px-12 sm:py-16">
-
-            <div className="pointer-events-none absolute -right-20 -top-28 h-72 w-72 rounded-full bg-[#d9b88f]/10 blur-[100px]" />
-            <div className="pointer-events-none absolute -bottom-32 -left-20 h-72 w-72 rounded-full bg-[#76536e]/15 blur-[100px]" />
-
-            <div className="relative mx-auto flex h-20 w-20 items-center justify-center rounded-[26px] border border-[#d9b88f]/20 bg-[#d9b88f]/10 text-[#d9b88f] shadow-2xl shadow-black/20 transition duration-500 group-hover:-translate-y-1 group-hover:scale-105">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="h-9 w-9">
-                <path d="M12 16V4m-5 5 5-5 5 5" />
-                <path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />
-              </svg>
-            </div>
-
-            <h2 className="relative mt-7 font-[family-name:var(--font-display)] text-2xl font-semibold tracking-tight sm:text-3xl">
-              Bring your memories in
-            </h2>
-
-            <p className="relative mx-auto mt-3 max-w-sm text-sm leading-6 text-[#9b9291]">
-              Choose the photos you love from your device gallery.
-              Your memories deserve a beautiful space.
-            </p>
-
-            <div className="relative mt-8 inline-flex items-center gap-3 rounded-2xl bg-[#d9b88f] px-7 py-4 text-sm font-semibold text-[#211912] shadow-xl shadow-[#d9b88f]/10 transition hover:-translate-y-0.5 hover:bg-[#e8cba8]">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" className="h-5 w-5">
-                <rect x="3" y="3" width="18" height="18" rx="3" />
-                <circle cx="8.5" cy="8.5" r="1.5" />
-                <path d="m21 15-5-5L5 21" />
-              </svg>
-              Choose from gallery
-            </div>
-
-            <p className="relative mt-5 text-[11px] text-[#756e6d]">
-              JPG, PNG, WEBP · Your device, your memories
-            </p>
-          </div>
-        </section>
-
-        {/* Decorative gallery preview */}
-        <section className="mx-auto mt-16 max-w-3xl sm:mt-20">
-          <div className="mb-5 flex items-end justify-between">
-            <div>
-              <p className="text-[10px] font-semibold tracking-[0.2em] text-[#b69b7c] uppercase">
-                A little inspiration
-              </p>
-              <h3 className="mt-2 font-[family-name:var(--font-display)] text-xl font-semibold sm:text-2xl">
-                Moments worth keeping
-              </h3>
-            </div>
-            <span className="text-xs text-[#766f70]">The possibilities</span>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 sm:gap-3">
-            {photos.map((photo, index) => (
-              <div
-                key={photo}
-                className={`group relative overflow-hidden rounded-2xl bg-[#242022] ${
-                  index === 1 || index === 6
-                    ? "aspect-[3/4]"
-                    : "aspect-square"
-                }`}
-              >
-                <img
-                  src={photo}
-                  alt="Gallery inspiration"
-                  className="h-full w-full object-cover opacity-75 transition duration-700 group-hover:scale-110 group-hover:opacity-100"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/20 to-transparent opacity-60" />
+          <div className="mt-10 grid max-w-md gap-3">
+            {[
+              ["Pick from your gallery", "Each photo you choose becomes a node."],
+              ["Watch them connect", "Related moments pull together into clusters."],
+              ["Explore in 3D", "Orbit, zoom and dive into any memory."],
+            ].map(([t, d], i) => (
+              <div key={t} className="flex items-center gap-4 rounded-2xl border border-white/[0.07] bg-white/[0.03] p-4 backdrop-blur">
+                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-[#38BDF8]/40 bg-[#38BDF8]/10 text-[15px] font-bold text-[#BAE6FD] shadow-[0_0_20px_-4px_rgba(56,189,248,0.6)]">
+                  {i + 1}
+                </span>
+                <div>
+                  <p className="text-[16px] font-semibold leading-tight">{t}</p>
+                  <p className="mt-0.5 text-sm text-[#5B7089]">{d}</p>
+                </div>
               </div>
             ))}
           </div>
+        </div>
 
-          <p className="mt-5 text-center text-[11px] text-[#70696a]">
-            A glimpse of what your visual space could look like.
-          </p>
-        </section>
+        <div className="relative mx-auto w-full max-w-[580px]">
+          <div className="absolute inset-x-8 -bottom-8 h-24 rounded-full opacity-35 blur-3xl" style={{ background: MAIN }} />
 
-        {/* Bottom */}
-        <footer className="mx-auto mt-16 flex max-w-3xl flex-col items-center justify-between gap-3 border-t border-white/[0.07] py-7 text-center sm:flex-row">
-          <span className="font-[family-name:var(--font-display)] text-sm font-semibold text-[#b9aeaa]">
-            anvay<span className="text-[#d9b88f]">.</span>
-          </span>
-          <p className="text-[11px] text-[#716a6b]">
-            Made for the moments that matter.
-          </p>
-        </footer>
-      </div>
+          <div className="relative rounded-[38px] p-[1.5px]" style={{ background: "linear-gradient(145deg,#BAE6FD 0%,#38BDF8 30%,#2563EB 68%,rgba(37,99,235,0.10) 100%)" }}>
+            <div className="relative overflow-hidden rounded-[37px] bg-[#070F1C] p-6">
+              <div className="pointer-events-none absolute -top-24 left-1/2 h-48 w-96 -translate-x-1/2 rounded-full bg-[#0EA5E9] opacity-[0.18] blur-[80px]" />
+
+              <div className="relative flex items-center justify-between">
+                <div>
+                  <h2 className="text-[26px] font-bold tracking-tight" style={{ fontFamily: "var(--font-display)" }}>
+                    Add to your graph
+                  </h2>
+                  <p className="mt-0.5 text-sm text-[#5B7089]">Step 1 of 2 · Choose your photos</p>
+                </div>
+                <span className="rounded-full border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-3.5 py-1.5 text-[13px] font-semibold text-[#FCD34D]">
+                  3 nodes
+                </span>
+              </div>
+
+              <div
+                className="relative mt-6 overflow-hidden rounded-[28px] border-2 border-dashed border-[#38BDF8]/35 px-6 pb-8 pt-8 text-center"
+                style={{
+                  background:
+                    "radial-gradient(ellipse at 50% 0%,rgba(14,165,233,0.26) 0%,rgba(29,78,216,0.10) 50%,rgba(7,15,28,0) 78%)",
+                }}
+              >
+                <div className="relative mx-auto mb-7 h-[156px] w-[300px]">
+                  <svg className="absolute inset-0" width="300" height="156" viewBox="0 0 300 156" fill="none" aria-hidden>
+                    {miniLinks.map(([x1, y1, x2, y2], i) => (
+                      <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#38BDF8" strokeOpacity={i < 5 ? 0.7 : 0.28} strokeWidth={i < 5 ? 1.6 : 1} strokeDasharray={i < 5 ? "0" : "3 4"} />
+                    ))}
+                  </svg>
+                  {mini.map((m, i) => (
+                    <span
+                      key={i}
+                      className="absolute rounded-full border-2 border-[#BAE6FD]/80 shadow-[0_0_22px_-2px_rgba(56,189,248,0.75)]"
+                      style={{ left: m.x - m.s / 2, top: m.y - m.s / 2, width: m.s, height: m.s, background: m.g }}
+                    />
+                  ))}
+                  <span className="absolute grid h-[54px] w-[54px] place-items-center rounded-full border-4 border-[#070F1C] shadow-[0_0_36px_-2px_rgba(251,191,36,0.8)]" style={{ left: 123, top: 51, background: AMBER }}>
+                    <svg width="20" height="20" viewBox="0 0 24 24" stroke={INK} strokeWidth="3" strokeLinecap="round" fill="none">
+                      <path d="M12 5v14M5 12h14" />
+                    </svg>
+                  </span>
+                </div>
+
+                <p className="text-[22px] font-bold tracking-tight" style={{ fontFamily: "var(--font-display)" }}>
+                  Drop photos to create nodes
+                </p>
+                <p className="mt-1.5 text-[15px] text-[#8AA0B8]">or pick them from your gallery</p>
+
+                <button className="mt-6 rounded-full px-8 py-3.5 text-[15px] font-bold shadow-[0_16px_40px_-10px_rgba(56,189,248,0.7)] transition hover:-translate-y-0.5" style={{ background: MAIN, color: INK }}>
+                  Browse gallery
+                </button>
+
+                <p className="mt-5 text-[13px] text-[#4A5E76]">JPG, PNG, HEIC · up to 25 MB each</p>
+              </div>
+
+              <div className="relative mt-5 grid grid-cols-4 gap-2.5">
+                {sources.map((s) => (
+                  <div key={s.name} className="flex flex-col items-center gap-2 rounded-2xl border border-white/[0.07] bg-white/[0.03] py-3.5 transition hover:bg-white/[0.08]">
+                    <span className="h-8 w-8 rounded-full" style={{ background: `radial-gradient(circle at 35% 30%,#fff9,${s.c} 45%,${s.c}66)`, boxShadow: `0 0 20px -2px ${s.c}aa` }} />
+                    <span className="text-[13px] font-medium text-[#B7C8D9]">{s.name}</span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="relative mt-5 space-y-2.5">
+                {files.map((f) => (
+                  <div key={f.name} className="flex items-center gap-3.5 rounded-2xl border border-white/[0.07] bg-white/[0.035] p-2.5 pr-4">
+                    <span className="h-12 w-12 shrink-0 rounded-full border-2 border-[#BAE6FD]/60 shadow-[0_0_16px_-2px_rgba(56,189,248,0.6)]" style={{ background: f.g }} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-3">
+                        <p className="truncate text-[14px] font-semibold">
+                          {f.name} <span className="ml-1.5 text-[11px] font-medium text-[#38BDF8]">Node {f.n}</span>
+                        </p>
+                        <p className="shrink-0 text-[12px] text-[#5B7089]">{f.size}</p>
+                      </div>
+                      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
+                        <div className="h-full rounded-full" style={{ width: `${f.p}%`, background: MAIN, boxShadow: "0 0 12px rgba(56,189,248,0.8)" }} />
+                      </div>
+                    </div>
+                    {f.p === 100 ? (
+                      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full" style={{ background: AMBER }}>
+                        <Check />
+                      </span>
+                    ) : (
+                      <span className="w-9 shrink-0 text-right text-[13px] font-semibold text-[#B7C8D9]">{f.p}%</span>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              <button className="relative mt-6 w-full overflow-hidden rounded-[22px] py-4 text-[16px] font-bold shadow-[0_20px_44px_-12px_rgba(56,189,248,0.75)]" style={{ background: MAIN, color: INK }}>
+                <span className="absolute inset-0 bg-gradient-to-b from-white/35 to-transparent" />
+                <span className="relative">Build my graph</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
     </main>
   );
 }
