@@ -1,4 +1,7 @@
+'use client';
+
 import { Bricolage_Grotesque, Instrument_Sans } from "next/font/google";
+import { ChangeEvent, useRef, useState } from "react";
 
 const display = Bricolage_Grotesque({
   subsets: ["latin"],
@@ -82,7 +85,46 @@ const miniLinks: [number, number, number, number][] = [
   [48, 42, 62, 118], [246, 36, 258, 112], [150, 14, 246, 36], [48, 42, 150, 14],
 ];
 
+
+
+
 export default function Home() {
+
+  const inputRef = useRef(null)
+
+  const [files, setFiles] = useState<File[]>([]);
+
+
+  const handleFileChange = (e  : ChangeEvent<HTMLInputElement>)=>{
+
+    if(!e.target.files){
+      console.log("no files")
+    }
+
+    const selectedFiles = Array.from(e.target.files!);
+    setFiles((prev:any) => [...prev, ...selectedFiles]);
+
+  }
+
+  const handSubmit = async ()=>{
+
+    try {
+
+      
+      
+      if (files.length === 0) return;
+
+      console.log(files)
+      
+    } catch (error) {
+      console.log(error)
+    }
+
+  }
+
+
+
+
   return (
     <main
       className={`${display.variable} ${body.variable} relative min-h-screen overflow-hidden bg-[#030712] text-[#E6F1FA] antialiased`}
@@ -235,7 +277,17 @@ export default function Home() {
                 </p>
                 <p className="mt-1.5 text-[15px] text-[#8AA0B8]">or pick them from your gallery</p>
 
-                <button className="mt-6 rounded-full px-8 py-3.5 text-[15px] font-bold shadow-[0_16px_40px_-10px_rgba(56,189,248,0.7)] transition hover:-translate-y-0.5" style={{ background: MAIN, color: INK }}>
+              <input
+                type="file"
+                multiple
+                accept="image/*,.pdf" 
+                ref={inputRef}
+                onChange={handleFileChange}
+              />
+
+                <button onClick={()=>{
+                  inputRef.current!.click()
+                }} className="mt-6 rounded-full px-8 py-3.5 text-[15px] font-bold shadow-[0_16px_40px_-10px_rgba(56,189,248,0.7)] transition hover:-translate-y-0.5" style={{ background: MAIN, color: INK }}>
                   Browse gallery
                 </button>
 
@@ -277,7 +329,7 @@ export default function Home() {
                 ))}
               </div>
 
-              <button className="relative mt-6 w-full overflow-hidden rounded-[22px] py-4 text-[16px] font-bold shadow-[0_20px_44px_-12px_rgba(56,189,248,0.75)]" style={{ background: MAIN, color: INK }}>
+              <button onClick={handSubmit}  className="relative mt-6 w-full overflow-hidden rounded-[22px] py-4 text-[16px] font-bold shadow-[0_20px_44px_-12px_rgba(56,189,248,0.75)]" style={{ background: MAIN, color: INK }}>
                 <span className="absolute inset-0 bg-gradient-to-b from-white/35 to-transparent" />
                 <span className="relative">Build my graph</span>
               </button>
