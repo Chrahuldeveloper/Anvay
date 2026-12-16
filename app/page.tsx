@@ -16,7 +16,7 @@ const body = Instrument_Sans({
 
 const MAIN = "linear-gradient(120deg,#06B6D4 0%,#38BDF8 50%,#BAE6FD 100%)";
 const AMBER = "linear-gradient(120deg,#FDE68A 0%,#FBBF24 50%,#F59E0B 100%)";
-const INK = "#031018"; 
+const INK = "#031018";
 
 const photos = [
   "linear-gradient(160deg,#FFE0B0 0%,#F59E4B 50%,#7A3B12 100%)",
@@ -33,12 +33,6 @@ const sources = [
   { name: "Link", c: "#2DD4BF" },
 ];
 
-const files = [
-  { name: "IMG_2841.heic", size: "4.2 MB", p: 100, g: photos[0], n: "01" },
-  { name: "hampi-sunset.jpg", size: "2.8 MB", p: 72, g: photos[1], n: "02" },
-  { name: "family-diwali.png", size: "6.1 MB", p: 34, g: photos[2], n: "03" },
-];
-
 const nodes: [number, number, number, boolean?][] = [
   [120, 140, 5], [260, 90, 3], [380, 210, 6], [520, 120, 4], [660, 70, 3],
   [780, 190, 9, true], [930, 110, 4], [1060, 200, 5], [1120, 60, 3],
@@ -48,9 +42,9 @@ const nodes: [number, number, number, boolean?][] = [
   [880, 600, 5], [1050, 620, 4],
 ];
 const links: [number, number][] = [
-  [0,1],[1,2],[2,3],[3,4],[4,5],[5,6],[6,7],[7,8],[2,10],[2,9],[9,10],[10,11],
-  [11,3],[11,12],[12,5],[12,13],[13,14],[14,7],[14,15],[10,17],[17,16],[17,18],
-  [18,11],[18,19],[19,20],[20,13],[20,21],[21,14],[0,9],[5,13],
+  [0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [2, 10], [2, 9], [9, 10], [10, 11],
+  [11, 3], [11, 12], [12, 5], [12, 13], [13, 14], [14, 7], [14, 15], [10, 17], [17, 16], [17, 18],
+  [18, 11], [18, 19], [19, 20], [20, 13], [20, 21], [21, 14], [0, 9], [5, 13],
 ];
 
 function Logo() {
@@ -61,14 +55,6 @@ function Logo() {
       <circle cx="16" cy="8" r="3.6" fill="#FBBF24" />
       <circle cx="8" cy="22" r="3.6" fill="#E6F1FA" />
       <circle cx="24" cy="22" r="3.6" fill="#38BDF8" />
-    </svg>
-  );
-}
-
-function Check() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={INK} strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M5 12.5l4.5 4.5L19 7.5" />
     </svg>
   );
 }
@@ -85,37 +71,40 @@ const miniLinks: [number, number, number, number][] = [
   [48, 42, 62, 118], [246, 36, 258, 112], [150, 14, 246, 36], [48, 42, 150, 14],
 ];
 
-
-
-
 export default function Home() {
 
   const inputRef = useRef(null)
 
   const [files, setFiles] = useState<File[]>([]);
+  const [previews, setPreviews] = useState<
+    { file: File; url: string }[]
+  >([]);
 
 
-  const handleFileChange = (e  : ChangeEvent<HTMLInputElement>)=>{
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
 
-    if(!e.target.files){
+    if (!e.target.files) {
       console.log("no files")
     }
 
-    const selectedFiles = Array.from(e.target.files!);
-    setFiles((prev:any) => [...prev, ...selectedFiles]);
+    const selectedFiles = Array.from(e.target.files ?? []);
+
+    const Previews = selectedFiles.map((file) => ({
+      file,
+      url: URL.createObjectURL(file)
+    }));
+    setFiles((prev: any) => [...prev, ...selectedFiles]);
+    setPreviews((prev) => [...prev, ...Previews]);
 
   }
 
-  const handSubmit = async ()=>{
-
+  const handSubmit = async () => {
     try {
-
-      
       
       if (files.length === 0) return;
 
       console.log(files)
-      
+
     } catch (error) {
       console.log(error)
     }
@@ -277,15 +266,15 @@ export default function Home() {
                 </p>
                 <p className="mt-1.5 text-[15px] text-[#8AA0B8]">or pick them from your gallery</p>
 
-              <input
-                type="file"
-                multiple
-                accept="image/*,.pdf" 
-                ref={inputRef}
-                onChange={handleFileChange}
-              />
+                <input
+                  type="file"
+                  multiple
+                  accept="image/*,.pdf"
+                  ref={inputRef}
+                  onChange={handleFileChange}
+                />
 
-                <button onClick={()=>{
+                <button onClick={() => {
                   inputRef.current!.click()
                 }} className="mt-6 rounded-full px-8 py-3.5 text-[15px] font-bold shadow-[0_16px_40px_-10px_rgba(56,189,248,0.7)] transition hover:-translate-y-0.5" style={{ background: MAIN, color: INK }}>
                   Browse gallery
@@ -303,33 +292,43 @@ export default function Home() {
                 ))}
               </div>
 
-              <div className="relative mt-5 space-y-2.5">
-                {files.map((f) => (
-                  <div key={f.name} className="flex items-center gap-3.5 rounded-2xl border border-white/[0.07] bg-white/[0.035] p-2.5 pr-4">
-                    <span className="h-12 w-12 shrink-0 rounded-full border-2 border-[#BAE6FD]/60 shadow-[0_0_16px_-2px_rgba(56,189,248,0.6)]" style={{ background: f.g }} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-3">
-                        <p className="truncate text-[14px] font-semibold">
-                          {f.name} <span className="ml-1.5 text-[11px] font-medium text-[#38BDF8]">Node {f.n}</span>
-                        </p>
-                        <p className="shrink-0 text-[12px] text-[#5B7089]">{f.size}</p>
-                      </div>
-                      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/10">
-                        <div className="h-full rounded-full" style={{ width: `${f.p}%`, background: MAIN, boxShadow: "0 0 12px rgba(56,189,248,0.8)" }} />
-                      </div>
-                    </div>
-                    {f.p === 100 ? (
-                      <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full" style={{ background: AMBER }}>
-                        <Check />
-                      </span>
-                    ) : (
-                      <span className="w-9 shrink-0 text-right text-[13px] font-semibold text-[#B7C8D9]">{f.p}%</span>
-                    )}
+              <div className="relative mt-5 grid grid-cols-3 gap-3">
+                {previews.map((item, index) => (
+                  <div key={`${item.file.name}-${index}`} className="group relative">
+                    <img
+                      src={item.url}
+                      alt={item.file.name}
+                      className="h-32 w-full rounded-2xl border border-white/10 object-cover"
+                    />
+
+                    <button
+                      onClick={() => {
+                        URL.revokeObjectURL(item.url);
+
+                        setPreviews((prev) =>
+                          prev.filter((_, i) => i !== index)
+                        );
+
+                        setFiles((prev) =>
+                          prev.filter((_, i) => i !== index)
+                        );
+                      }}
+                      className="absolute right-2 top-2 rounded-full bg-black/70 px-2 py-1 text-xs"
+                    >
+                      ✕
+                    </button>
+
+                    <p className="mt-2 truncate text-xs text-[#B7C8D9]">
+                      {item.file.name}
+                    </p>
+
+                    <p className="text-xs text-[#5B7089]">
+                      {(item.file.size / (1024 * 1024)).toFixed(2)} MB
+                    </p>
                   </div>
                 ))}
               </div>
-
-              <button onClick={handSubmit}  className="relative mt-6 w-full overflow-hidden rounded-[22px] py-4 text-[16px] font-bold shadow-[0_20px_44px_-12px_rgba(56,189,248,0.75)]" style={{ background: MAIN, color: INK }}>
+              <button onClick={handSubmit} className="relative mt-6 w-full overflow-hidden rounded-[22px] py-4 text-[16px] font-bold shadow-[0_20px_44px_-12px_rgba(56,189,248,0.75)]" style={{ background: MAIN, color: INK }}>
                 <span className="absolute inset-0 bg-gradient-to-b from-white/35 to-transparent" />
                 <span className="relative">Build my graph</span>
               </button>
