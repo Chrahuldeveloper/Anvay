@@ -1,75 +1,24 @@
 'use client';
 
-import { Bricolage_Grotesque, Instrument_Sans } from "next/font/google";
+import { Inter } from "next/font/google";
 import { ChangeEvent, useRef, useState } from "react";
 
-const display = Bricolage_Grotesque({
-  subsets: ["latin"],
-  weight: ["500", "700"],
-  variable: "--font-display",
-});
-const body = Instrument_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-body",
-});
+const sans = Inter({ subsets: ["latin"] });
 
-const MAIN = "linear-gradient(120deg,#06B6D4 0%,#38BDF8 50%,#BAE6FD 100%)";
-const AMBER = "linear-gradient(120deg,#FDE68A 0%,#FBBF24 50%,#F59E0B 100%)";
-const INK = "#031018";
-
-const photos = [
-  "linear-gradient(160deg,#FFE0B0 0%,#F59E4B 50%,#7A3B12 100%)",
-  "linear-gradient(180deg,#BDEBF2 0%,#3FA9C4 55%,#0F4A63 100%)",
-  "linear-gradient(160deg,#F3E6C4 0%,#C99A5B 55%,#4E3A22 100%)",
-  "linear-gradient(170deg,#D3EBD4 0%,#6FB48A 55%,#1F5043 100%)",
-  "linear-gradient(160deg,#DCE7F5 0%,#7FA0D6 55%,#243A66 100%)",
-];
-
-const sources = [
-  { name: "Gallery", c: "#22D3EE" },
-  { name: "Camera", c: "#FBBF24" },
-  { name: "Drive", c: "#3B82F6" },
-  { name: "Link", c: "#2DD4BF" },
-];
-
-const nodes: [number, number, number, boolean?][] = [
-  [120, 140, 5], [260, 90, 3], [380, 210, 6], [520, 120, 4], [660, 70, 3],
-  [780, 190, 9, true], [930, 110, 4], [1060, 200, 5], [1120, 60, 3],
-  [200, 330, 4], [350, 420, 9, true], [520, 360, 4], [690, 330, 5],
-  [860, 400, 4], [1010, 350, 9, true], [1130, 440, 3],
-  [150, 560, 3], [320, 640, 5], [500, 580, 4], [700, 650, 3],
-  [880, 600, 5], [1050, 620, 4],
-];
-const links: [number, number][] = [
-  [0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [5, 6], [6, 7], [7, 8], [2, 10], [2, 9], [9, 10], [10, 11],
-  [11, 3], [11, 12], [12, 5], [12, 13], [13, 14], [14, 7], [14, 15], [10, 17], [17, 16], [17, 18],
-  [18, 11], [18, 19], [19, 20], [20, 13], [20, 21], [21, 14], [0, 9], [5, 13],
-];
+// Node positions (in %) for the graph preview
+const SPOTS = [[22, 30], [76, 24], [82, 68], [30, 76], [52, 14], [12, 58]];
+const GLOW = "linear-gradient(135deg,#FFFFFF 0%,#C9CDD3 50%,#8E949D 100%)";
 
 function Logo() {
   return (
-    <svg width="32" height="32" viewBox="0 0 32 32" fill="none" aria-hidden>
-      <path d="M8 22L16 8l8 14" stroke="#38BDF8" strokeWidth="1.8" strokeLinejoin="round" opacity="0.8" />
-      <path d="M8 22h16" stroke="#38BDF8" strokeWidth="1.8" opacity="0.8" />
-      <circle cx="16" cy="8" r="3.6" fill="#FBBF24" />
-      <circle cx="8" cy="22" r="3.6" fill="#E6F1FA" />
-      <circle cx="24" cy="22" r="3.6" fill="#38BDF8" />
+    <svg width="24" height="24" viewBox="0 0 32 32" fill="none" aria-hidden>
+      <path d="M16 7L7 24h18L16 7z" stroke="#fff" strokeOpacity="0.5" strokeWidth="1.8" />
+      <circle cx="16" cy="7" r="4" fill="#fff" />
+      <circle cx="7" cy="24" r="4" fill="#fff" />
+      <circle cx="25" cy="24" r="4" fill="#AEB4BD" />
     </svg>
   );
 }
-
-const mini = [
-  { x: 48, y: 42, g: photos[1], s: 46 },
-  { x: 62, y: 118, g: photos[3], s: 38 },
-  { x: 246, y: 36, g: photos[0], s: 48 },
-  { x: 258, y: 112, g: photos[4], s: 40 },
-  { x: 150, y: 14, g: photos[2], s: 34 },
-];
-const miniLinks: [number, number, number, number][] = [
-  [150, 78, 48, 42], [150, 78, 62, 118], [150, 78, 246, 36], [150, 78, 258, 112], [150, 78, 150, 14],
-  [48, 42, 62, 118], [246, 36, 258, 112], [150, 14, 246, 36], [48, 42, 150, 14],
-];
 
 export default function Home() {
 
@@ -94,13 +43,14 @@ export default function Home() {
       url: URL.createObjectURL(file)
     }));
     setFiles((prev: any) => [...prev, ...selectedFiles]);
+
     setPreviews((prev) => [...prev, ...Previews]);
 
   }
 
   const handSubmit = async () => {
     try {
-      
+
       if (files.length === 0) return;
 
       console.log(files)
@@ -115,225 +65,127 @@ export default function Home() {
 
 
   return (
-    <main
-      className={`${display.variable} ${body.variable} relative min-h-screen overflow-hidden bg-[#030712] text-[#E6F1FA] antialiased`}
-      style={{ fontFamily: "var(--font-body), system-ui, sans-serif", colorScheme: "dark" }}
-    >
-      <div className="pointer-events-none absolute -right-40 -top-40 h-[720px] w-[720px] rounded-full bg-[#0EA5E9] opacity-[0.20] blur-[160px]" />
-      <div className="pointer-events-none absolute -bottom-48 -left-32 h-[560px] w-[560px] rounded-full bg-[#1D4ED8] opacity-[0.22] blur-[160px]" />
-      <div className="pointer-events-none absolute right-[30%] top-[45%] h-[300px] w-[300px] rounded-full bg-[#FBBF24] opacity-[0.05] blur-[130px]" />
-
-      <svg
-        className="pointer-events-none absolute inset-0 h-full w-full opacity-70"
-        viewBox="0 0 1200 800"
-        preserveAspectRatio="xMidYMid slice"
-        aria-hidden
-      >
-        <defs>
-          <filter id="glow" x="-200%" y="-200%" width="500%" height="500%">
-            <feGaussianBlur stdDeviation="4" />
-          </filter>
-          <radialGradient id="fade" cx="50%" cy="45%" r="70%">
-            <stop offset="0%" stopColor="#fff" stopOpacity="1" />
-            <stop offset="100%" stopColor="#fff" stopOpacity="0.15" />
-          </radialGradient>
-          <mask id="m"><rect width="1200" height="800" fill="url(#fade)" /></mask>
-        </defs>
-        <g mask="url(#m)">
-          {links.map(([a, b], i) => (
-            <line key={i} x1={nodes[a][0]} y1={nodes[a][1]} x2={nodes[b][0]} y2={nodes[b][1]} stroke="#38BDF8" strokeOpacity="0.22" strokeWidth="1" />
-          ))}
-          {nodes.map(([x, y, r, hub], i) => (
-            <g key={i}>
-              <circle cx={x} cy={y} r={r * 2.2} fill={hub ? "#FBBF24" : "#38BDF8"} opacity="0.55" filter="url(#glow)" />
-              <circle cx={x} cy={y} r={r} fill={hub ? "#FDE68A" : "#BAE6FD"} />
-            </g>
-          ))}
-        </g>
-      </svg>
-
-      <header className="relative z-10 mx-auto flex max-w-7xl items-center justify-between px-6 py-6 lg:px-10">
-        <div className="flex items-center gap-2.5">
-          <Logo />
-          <span className="text-[22px] font-bold tracking-tight" style={{ fontFamily: "var(--font-display)" }}>
-            Anvay
-          </span>
+    <main className={`${sans.className} min-h-dvh bg-[#08080A] text-[#EDEDEF] antialiased lg:pl-56`} style={{ colorScheme: "dark" }}>
+      {/* Tabs on mobile, sidebar on web */}
+      <nav className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-3 border-t border-white/[0.08] bg-[#0B0B0E]/95 pb-[env(safe-area-inset-bottom)] text-center text-[13px] font-medium text-[#8B8B94] backdrop-blur-xl lg:inset-y-0 lg:right-auto lg:flex lg:w-56 lg:flex-col lg:gap-0.5 lg:border-r lg:border-t-0 lg:p-3 lg:text-left">
+        <div className="mb-6 hidden items-center gap-2 px-2.5 py-2 text-[15px] font-semibold text-white lg:flex">
+          <Logo /> Anvay
         </div>
-        <nav className="hidden items-center gap-9 text-[15px] font-medium text-[#8AA0B8] md:flex">
-          <a className="text-[#E6F1FA]" href="#">Upload</a>
-          <a className="transition hover:text-[#E6F1FA]" href="#">Graph</a>
-          <a className="transition hover:text-[#E6F1FA]" href="#">Shared</a>
-        </nav>
-        <div className="flex items-center gap-3">
-          <button className="hidden rounded-full border border-white/10 bg-white/[0.04] px-5 py-2.5 text-sm font-medium backdrop-blur transition hover:bg-white/[0.09] sm:block">
-            Help
-          </button>
-          <div className="grid h-10 w-10 place-items-center rounded-full text-sm font-bold" style={{ background: AMBER, color: INK }}>
-            A
-          </div>
+        <a className="py-4 text-white lg:rounded-lg lg:bg-white/[0.07] lg:px-2.5 lg:py-2" href="#">Upload</a>
+        <a className="py-4 transition hover:text-white lg:px-2.5 lg:py-2" href="#">Graph</a>
+        <a className="py-4 transition hover:text-white lg:px-2.5 lg:py-2" href="#">Shared</a>
+      </nav>
+
+      <header className="flex h-16 items-center justify-between border-b border-white/[0.08] px-5 pt-[env(safe-area-inset-top)] box-content lg:px-8">
+        <div className="flex items-center gap-2 text-[15px] font-semibold">
+          <span className="lg:hidden"><Logo /></span>
+          Upload
         </div>
+        <span className="text-[13px] tabular-nums text-[#8B8B94]">{files.length} selected</span>
       </header>
 
-      <section className="relative z-10 mx-auto grid max-w-7xl gap-16 px-6 pb-24 pt-6 lg:grid-cols-[1fr_580px] lg:items-center lg:gap-12 lg:px-10 lg:pt-12">
-        <div className="max-w-xl">
-          <span className="inline-flex items-center gap-2 rounded-full border border-[#38BDF8]/25 bg-[#38BDF8]/[0.07] py-1.5 pl-3 pr-4 text-[13px] font-medium text-[#BAE6FD] backdrop-blur">
-            <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full rounded-full bg-[#38BDF8] opacity-60 blur-[2px]" />
-              <span className="relative h-2 w-2 rounded-full bg-[#BAE6FD]" />
-            </span>
-            3D photo graph
-          </span>
+      <section className="mx-auto max-w-5xl px-5 pb-48 pt-8 lg:grid lg:h-[calc(100dvh-4rem)] lg:min-h-[640px] lg:max-w-none lg:grid-cols-[minmax(0,1fr)_360px] lg:grid-rows-[auto_auto_minmax(0,1fr)_auto] lg:gap-x-8 lg:p-6">
+        <h1 className="text-[24px] font-semibold tracking-[-0.025em] lg:col-start-2 lg:row-start-1 lg:pt-3 lg:text-[28px]">Add photos</h1>
+        <p className="mt-1.5 text-[14px] text-[#8B8B94] lg:col-start-2 lg:row-start-2">Each photo becomes a node in your graph.</p>
 
-          <h1 className="mt-7 text-[52px] font-bold leading-[1.02] tracking-[-0.035em] sm:text-[68px]" style={{ fontFamily: "var(--font-display)" }}>
-            Every photo is a{" "}
-            <span className="bg-clip-text text-transparent" style={{ backgroundImage: MAIN }}>
-              node.
-            </span>
-          </h1>
+        <input
+          type="file"
+          multiple
+          accept="image/*,.pdf"
+          ref={inputRef}
+          onChange={handleFileChange}
+          className="hidden"
+        />
 
-          <p className="mt-6 max-w-md text-[18px] leading-relaxed text-[#8AA0B8]">
-            Pick photos from your gallery and Anvay links them into a living 3D
-            graph you can orbit, zoom and explore.
-          </p>
+        <div className="mt-6 rounded-[28px] lg:col-start-1 lg:row-span-4 lg:row-start-1 lg:mt-0 bg-gradient-to-b from-white/20 via-white/[0.06] to-white/[0.02] p-px shadow-[0_40px_100px_-40px_rgba(190,198,210,0.45)]">
+          <div className="overflow-hidden rounded-[27px] bg-[#0C0C11] lg:flex lg:h-full lg:flex-col">
+            <div className="relative h-72 bg-[radial-gradient(circle_at_50%_50%,rgba(190,198,210,0.22),transparent_62%),radial-gradient(rgba(255,255,255,0.09)_1px,transparent_1px)] bg-[size:100%_100%,22px_22px] lg:h-auto lg:flex-1">
+              <div className="pointer-events-none absolute left-1/2 top-1/2 hidden aspect-square h-[68%] -translate-x-1/2 -translate-y-1/2 rounded-full border border-white/[0.07] shadow-[0_0_0_90px_rgba(255,255,255,0.012),inset_0_0_80px_rgba(190,198,210,0.08)] lg:block" />
+              <svg className="absolute inset-0 h-full w-full" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden>
+                {SPOTS.map(([x, y], i) => (
+                  <line key={i} x1="50" y1="50" x2={x} y2={y} stroke="#D5D9DF" strokeOpacity={previews[i] ? 0.6 : 0.16} strokeWidth="1" vectorEffect="non-scaling-stroke" />
+                ))}
+              </svg>
 
-          <div className="mt-10 grid max-w-md gap-3">
-            {[
-              ["Pick from your gallery", "Each photo you choose becomes a node."],
-              ["Watch them connect", "Related moments pull together into clusters."],
-              ["Explore in 3D", "Orbit, zoom and dive into any memory."],
-            ].map(([t, d], i) => (
-              <div key={t} className="flex items-center gap-4 rounded-2xl border border-white/[0.07] bg-white/[0.03] p-4 backdrop-blur">
-                <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-[#38BDF8]/40 bg-[#38BDF8]/10 text-[15px] font-bold text-[#BAE6FD] shadow-[0_0_20px_-4px_rgba(56,189,248,0.6)]">
-                  {i + 1}
+              {SPOTS.map(([x, y], i) => (
+                <span key={i} className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full p-[2px]" style={{ left: `${x}%`, top: `${y}%`, background: previews[i] ? GLOW : "rgba(255,255,255,0.14)" }}>
+                  {previews[i] ? (
+                    <img src={previews[i].url} alt="" className="h-14 w-14 rounded-full object-cover lg:h-28 lg:w-28" />
+                  ) : (
+                    <span className="block h-5 w-5 rounded-full bg-[#14141B]" />
+                  )}
                 </span>
-                <div>
-                  <p className="text-[16px] font-semibold leading-tight">{t}</p>
-                  <p className="mt-0.5 text-sm text-[#5B7089]">{d}</p>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
+              ))}
 
-        <div className="relative mx-auto w-full max-w-[580px]">
-          <div className="absolute inset-x-8 -bottom-8 h-24 rounded-full opacity-35 blur-3xl" style={{ background: MAIN }} />
-
-          <div className="relative rounded-[38px] p-[1.5px]" style={{ background: "linear-gradient(145deg,#BAE6FD 0%,#38BDF8 30%,#2563EB 68%,rgba(37,99,235,0.10) 100%)" }}>
-            <div className="relative overflow-hidden rounded-[37px] bg-[#070F1C] p-6">
-              <div className="pointer-events-none absolute -top-24 left-1/2 h-48 w-96 -translate-x-1/2 rounded-full bg-[#0EA5E9] opacity-[0.18] blur-[80px]" />
-
-              <div className="relative flex items-center justify-between">
-                <div>
-                  <h2 className="text-[26px] font-bold tracking-tight" style={{ fontFamily: "var(--font-display)" }}>
-                    Add to your graph
-                  </h2>
-                  <p className="mt-0.5 text-sm text-[#5B7089]">Step 1 of 2 · Choose your photos</p>
-                </div>
-                <span className="rounded-full border border-[#FBBF24]/30 bg-[#FBBF24]/10 px-3.5 py-1.5 text-[13px] font-semibold text-[#FCD34D]">
-                  3 nodes
-                </span>
-              </div>
-
-              <div
-                className="relative mt-6 overflow-hidden rounded-[28px] border-2 border-dashed border-[#38BDF8]/35 px-6 pb-8 pt-8 text-center"
-                style={{
-                  background:
-                    "radial-gradient(ellipse at 50% 0%,rgba(14,165,233,0.26) 0%,rgba(29,78,216,0.10) 50%,rgba(7,15,28,0) 78%)",
-                }}
-              >
-                <div className="relative mx-auto mb-7 h-[156px] w-[300px]">
-                  <svg className="absolute inset-0" width="300" height="156" viewBox="0 0 300 156" fill="none" aria-hidden>
-                    {miniLinks.map(([x1, y1, x2, y2], i) => (
-                      <line key={i} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#38BDF8" strokeOpacity={i < 5 ? 0.7 : 0.28} strokeWidth={i < 5 ? 1.6 : 1} strokeDasharray={i < 5 ? "0" : "3 4"} />
-                    ))}
-                  </svg>
-                  {mini.map((m, i) => (
-                    <span
-                      key={i}
-                      className="absolute rounded-full border-2 border-[#BAE6FD]/80 shadow-[0_0_22px_-2px_rgba(56,189,248,0.75)]"
-                      style={{ left: m.x - m.s / 2, top: m.y - m.s / 2, width: m.s, height: m.s, background: m.g }}
-                    />
-                  ))}
-                  <span className="absolute grid h-[54px] w-[54px] place-items-center rounded-full border-4 border-[#070F1C] shadow-[0_0_36px_-2px_rgba(251,191,36,0.8)]" style={{ left: 123, top: 51, background: AMBER }}>
-                    <svg width="20" height="20" viewBox="0 0 24 24" stroke={INK} strokeWidth="3" strokeLinecap="round" fill="none">
-                      <path d="M12 5v14M5 12h14" />
-                    </svg>
-                  </span>
-                </div>
-
-                <p className="text-[22px] font-bold tracking-tight" style={{ fontFamily: "var(--font-display)" }}>
-                  Drop photos to create nodes
-                </p>
-                <p className="mt-1.5 text-[15px] text-[#8AA0B8]">or pick them from your gallery</p>
-
-                <input
-                  type="file"
-                  multiple
-                  accept="image/*,.pdf"
-                  ref={inputRef}
-                  onChange={handleFileChange}
-                />
-
-                <button onClick={() => {
+              <button
+                aria-label="Browse gallery"
+                onClick={() => {
                   inputRef.current!.click()
-                }} className="mt-6 rounded-full px-8 py-3.5 text-[15px] font-bold shadow-[0_16px_40px_-10px_rgba(56,189,248,0.7)] transition hover:-translate-y-0.5" style={{ background: MAIN, color: INK }}>
-                  Browse gallery
-                </button>
+                }}
+                className="absolute left-1/2 top-1/2 grid h-20 w-20 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full text-3xl font-light text-[#0C0C11] shadow-[0_0_60px_-6px_rgba(190,198,210,0.9)] transition hover:brightness-110"
+                style={{ background: GLOW }}
+              >
+                +
+              </button>
+            </div>
 
-                <p className="mt-5 text-[13px] text-[#4A5E76]">JPG, PNG, HEIC · up to 25 MB each</p>
-              </div>
-
-              <div className="relative mt-5 grid grid-cols-4 gap-2.5">
-                {sources.map((s) => (
-                  <div key={s.name} className="flex flex-col items-center gap-2 rounded-2xl border border-white/[0.07] bg-white/[0.03] py-3.5 transition hover:bg-white/[0.08]">
-                    <span className="h-8 w-8 rounded-full" style={{ background: `radial-gradient(circle at 35% 30%,#fff9,${s.c} 45%,${s.c}66)`, boxShadow: `0 0 20px -2px ${s.c}aa` }} />
-                    <span className="text-[13px] font-medium text-[#B7C8D9]">{s.name}</span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="relative mt-5 grid grid-cols-3 gap-3">
-                {previews.map((item, index) => (
-                  <div key={`${item.file.name}-${index}`} className="group relative">
-                    <img
-                      src={item.url}
-                      alt={item.file.name}
-                      className="h-32 w-full rounded-2xl border border-white/10 object-cover"
-                    />
-
-                    <button
-                      onClick={() => {
-                        URL.revokeObjectURL(item.url);
-
-                        setPreviews((prev) =>
-                          prev.filter((_, i) => i !== index)
-                        );
-
-                        setFiles((prev) =>
-                          prev.filter((_, i) => i !== index)
-                        );
-                      }}
-                      className="absolute right-2 top-2 rounded-full bg-black/70 px-2 py-1 text-xs"
-                    >
-                      ✕
-                    </button>
-
-                    <p className="mt-2 truncate text-xs text-[#B7C8D9]">
-                      {item.file.name}
-                    </p>
-
-                    <p className="text-xs text-[#5B7089]">
-                      {(item.file.size / (1024 * 1024)).toFixed(2)} MB
-                    </p>
-                  </div>
-                ))}
-              </div>
-              <button onClick={handSubmit} className="relative mt-6 w-full overflow-hidden rounded-[22px] py-4 text-[16px] font-bold shadow-[0_20px_44px_-12px_rgba(56,189,248,0.75)]" style={{ background: MAIN, color: INK }}>
-                <span className="absolute inset-0 bg-gradient-to-b from-white/35 to-transparent" />
-                <span className="relative">Build my graph</span>
+            <div className="flex items-center justify-between gap-3 border-t border-white/[0.08] px-5 py-4">
+              <p className="text-[13px] text-[#8B8B94]">
+                {files.length === 0 ? "Your graph is empty" : `${files.length} selected`}
+              </p>
+              <button
+                onClick={() => {
+                  inputRef.current!.click()
+                }}
+                className="rounded-full border border-white/15 bg-white/[0.06] px-4 py-2 text-[13px] font-medium transition hover:bg-white/[0.12]"
+              >
+                Browse gallery
               </button>
             </div>
           </div>
+        </div>
+
+        <div className="mt-6 grid grid-cols-3 gap-2 lg:col-start-2 lg:row-start-3 lg:min-h-0 lg:grid-cols-2 lg:content-start lg:gap-3 lg:overflow-y-auto">
+          {previews.length === 0 && (
+            <p className="col-span-2 hidden rounded-2xl border border-white/[0.08] bg-white/[0.02] px-5 py-10 text-center text-[13px] text-[#8B8B94] lg:block">
+              Photos you add will be listed here.
+            </p>
+          )}
+          {previews.map((item, index) => (
+            <div key={`${item.file.name}-${index}`} className="relative min-w-0">
+              <img src={item.url} alt={item.file.name} className="aspect-square w-full rounded-xl object-cover ring-1 ring-inset ring-white/10" />
+
+              <button
+                aria-label={`Remove ${item.file.name}`}
+                onClick={() => {
+                  URL.revokeObjectURL(item.url);
+
+                  setPreviews((prev) =>
+                    prev.filter((_, i) => i !== index)
+                  );
+
+                  setFiles((prev) =>
+                    prev.filter((_, i) => i !== index)
+                  );
+                }}
+                className="absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded-full bg-black/60 text-[11px] backdrop-blur"
+              >
+                ✕
+              </button>
+
+              <p className="mt-2 truncate text-[12px] font-medium">{item.file.name}</p>
+              <p className="text-[12px] text-[#8B8B94]">{(item.file.size / (1024 * 1024)).toFixed(2)} MB</p>
+            </div>
+          ))}
+        </div>
+
+        <div className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+3.25rem)] z-10 bg-[#08080A] px-5 py-3 lg:static lg:col-start-2 lg:row-start-4 lg:border-t lg:border-white/[0.08] lg:px-0 lg:pb-0 lg:pt-4">
+          <button
+            onClick={handSubmit}
+            className={`w-full rounded-xl bg-gradient-to-b from-white to-[#D9D9E0] px-6 py-3.5 text-[14px] font-semibold text-[#08080A] transition hover:brightness-95 ${files.length === 0 ? "opacity-40" : ""}`}
+          >
+            Build my graph
+          </button>
         </div>
       </section>
     </main>
