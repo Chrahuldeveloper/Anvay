@@ -3,6 +3,7 @@
 
 import { ChangeEvent, useEffect, useRef, useState } from "react";
 import * as faceapi from "face-api.js";
+import { useRouter } from "next/navigation";
 
 const font = {
   className: "[font-family:-apple-system,BlinkMacSystemFont,'SF_Pro_Display','Inter','Helvetica_Neue',sans-serif]"
@@ -321,9 +322,9 @@ function Graph3D({
   );
 }
 
-export default function Home() {
+export default function page() {
   const inputRef = useRef<HTMLInputElement>(null);
-
+  const router = useRouter();
   const [files, setFiles] = useState<File[]>([]);
   const [previews, setPreviews] = useState<Preview[]>([]);
   const [active, setActive] = useState<number | null>(null);
@@ -391,7 +392,8 @@ export default function Home() {
 
           return {
             name: item.file.name,
-            descriptor: detection ? detection.descriptor : null
+            descriptor: detection ? detection.descriptor : null,
+            url: item.url
           };
         })
       );
@@ -408,7 +410,7 @@ export default function Home() {
 
         if (used.has(i)) continue
 
-        const group = [imagesWithFaces[i].name]
+        const group = [imagesWithFaces[i].url]
 
         used.add(i)
 
@@ -422,13 +424,13 @@ export default function Home() {
           );
 
           if (distance < threshold) {
-            group.push(imagesWithFaces[j].name)
+            group.push(imagesWithFaces[j].url)
             used.add(j)
           }
 
           console.log({
-            image1: imagesWithFaces[i].name,
-            image2: imagesWithFaces[j].name,
+            image1: imagesWithFaces[i].url,
+            image2: imagesWithFaces[j].url,
             distance,
             isMatch: distance < threshold
           });
@@ -438,6 +440,8 @@ export default function Home() {
       }
 
       setgroups(newgroup)
+      sessionStorage.setItem("imageGroups", JSON.stringify(newgroup));
+      router.push("/graph");
 
     } catch (error) {
       console.log(error);
@@ -456,10 +460,13 @@ export default function Home() {
 
   const build = async () => {
     setBusy(true);
-    await handSubmit();
-    setBusy(false);
-  };
 
+    try {
+      await handSubmit();
+    } finally {
+      setBusy(false);
+    }
+  };
   const step = (dir: number) =>
     scroller.current?.scrollBy({
       left: dir * scroller.current.clientWidth,
