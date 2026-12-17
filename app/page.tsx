@@ -6,7 +6,6 @@ import * as faceapi from "face-api.js";
 
 const font = Gabarito({ subsets: ["latin"] });
 
-// x %, y %, tilt in degrees
 const PINS = [[20, 17, -8], [78, 14, 7], [81, 58, -5], [24, 82, 6], [72, 87, -7], [17, 49, 5]];
 
 export default function Home() {
@@ -43,22 +42,6 @@ export default function Home() {
 
   console.log(previews)
 
-
-  const cosineSimilarity = (a: Float32Array, b: Float32Array): number => {
-
-    let dot = 0
-    let normA = 0
-    let normB = 0
-
-    for (let i = 0; i <= a.length; i++) {
-      dot += a[i] * b[i]
-      normA += a[i] * a[i]
-      normB += b[i] * b[i]
-    }
-
-    return dot / (Math.sqrt(normA) * Math.sqrt(normB))
-
-  }
 
 
   const MODEL_URL = '/models';
@@ -100,12 +83,12 @@ export default function Home() {
 
       console.log(extractFaces);
 
-      const imagesWithFaces = extractFaces.filter((img)=>{return img.descriptor!==null})
+      const imagesWithFaces = extractFaces.filter((img) => { return img.descriptor !== null })
 
       console.log('imagesWithFaces', imagesWithFaces)
       for (let i = 0; i < imagesWithFaces.length; i++) {
         for (let j = i + 1; j < imagesWithFaces.length; j++) {
-          const similarity = cosineSimilarity(
+          const distance = faceapi.euclideanDistance(
             imagesWithFaces[i].descriptor!,
             imagesWithFaces[j].descriptor!
           );
@@ -113,12 +96,11 @@ export default function Home() {
           console.log({
             image1: imagesWithFaces[i].name,
             image2: imagesWithFaces[j].name,
-            similarity: Number(similarity.toFixed(4)),
-            isMatch: similarity > threshold,
+            distance,
+            isMatch: distance < threshold
           });
         }
       }
-
 
     } catch (error) {
       console.log(error)
