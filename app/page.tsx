@@ -137,7 +137,6 @@ function Graph3D({
 
       const pts = dust.map(project);
 
-      // Sphere connections
       links.forEach(([i, j]) => {
         line(
           pts[i],
@@ -146,7 +145,6 @@ function Graph3D({
         );
       });
 
-      // Sphere particles
       pts.forEach((p) => {
         ctx.fillStyle = `rgba(210,210,215,${Math.max(0.1, 0.5 - p.z * 0.4)})`;
         ctx.beginPath();
@@ -166,7 +164,6 @@ function Graph3D({
         )
       }));
 
-      // Connections and travelling pulses
       nodes.forEach((n) => {
         line(center, n, "rgba(148,163,184,0.38)");
 
@@ -352,9 +349,18 @@ export default function Home() {
 
   const MODEL_URL = "/models";
 
+
+  const [groups, setgroups] = useState<string[][]>([])
+
+
   const handSubmit = async () => {
+
     try {
+      const used = new Set<number>();
+
       const threshold = 0.5;
+
+      const newgroup: string[][] = []
 
       if (files.length === 0) return;
 
@@ -399,11 +405,26 @@ export default function Home() {
       console.log("imagesWithFaces", imagesWithFaces);
 
       for (let i = 0; i < imagesWithFaces.length; i++) {
+
+        if (used.has(i)) continue
+
+        const group = [imagesWithFaces[i].name]
+
+        used.add(i)
+
         for (let j = i + 1; j < imagesWithFaces.length; j++) {
+
+          if (used.has(j)) continue;
+
           const distance = faceapi.euclideanDistance(
             imagesWithFaces[i].descriptor!,
             imagesWithFaces[j].descriptor!
           );
+
+          if (distance < threshold) {
+            group.push(imagesWithFaces[j].name)
+            used.add(j)
+          }
 
           console.log({
             image1: imagesWithFaces[i].name,
@@ -412,11 +433,19 @@ export default function Home() {
             isMatch: distance < threshold
           });
         }
+
+        newgroup.push(group);
       }
+
+      setgroups(newgroup)
+
     } catch (error) {
       console.log(error);
     }
   };
+
+
+  console.log(groups)
 
   const [busy, setBusy] = useState(false);
   const [dragging, setDragging] = useState(false);
