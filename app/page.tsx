@@ -1,805 +1,688 @@
 
-'use client';
+"use client";
 
-import { ChangeEvent, useEffect, useRef, useState } from "react";
-import * as faceapi from "face-api.js";
-import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowUpRight,
+  BrainCircuit,
+  BookOpen,
+  ChevronDown,
+  CircleHelp,
+  FileText,
+  Folder,
+  HardDrive,
+  Image as ImageIcon,
+  LayoutDashboard,
+  Network,
+  Plus,
+  Search,
+  Settings2,
+  ShieldCheck,
+  Sparkles,
+  Upload,
+  X,
+  Zap,
+  GitBranch,
+} from "lucide-react";
+import { createClient } from "@/utils/supabase/client";
 
-const font = {
-  className: "[font-family:-apple-system,BlinkMacSystemFont,'SF_Pro_Display','Inter','Helvetica_Neue',sans-serif]"
-};
+const navigation = [
+  { label: "Overview", icon: LayoutDashboard },
+  { label: "Knowledge", icon: BookOpen },
+  { label: "Knowledge Graph", icon: Network },
+  { label: "Collections", icon: Folder },
+];
 
-type Preview = { file: File; url: string };
+const graphNodes = [
+  { x: 50, y: 48, size: 13, color: "#D6C29B" },
+  { x: 28, y: 28, size: 8, color: "#A9A18E" },
+  { x: 75, y: 25, size: 10, color: "#A5B2C4" },
+  { x: 83, y: 59, size: 8, color: "#C7B58A" },
+  { x: 30, y: 76, size: 10, color: "#9EA98F" },
+  { x: 57, y: 17, size: 7, color: "#B4A58A" },
+  { x: 56, y: 83, size: 8, color: "#A5B2C4" },
+  { x: 13, y: 52, size: 6, color: "#A5B2C4" },
+  { x: 92, y: 38, size: 6, color: "#B4A58A" },
+  { x: 40, y: 12, size: 5, color: "#9EA98F" },
+  { x: 70, y: 76, size: 6, color: "#D6C29B" },
+  { x: 16, y: 85, size: 5, color: "#A5B2C4" },
+];
 
-function Graph3D({
-  previews,
-  onOpen,
-  onAdd
-}: {
-  previews: Preview[];
-  onOpen: (i: number) => void;
-  onAdd: () => void;
-}) {
-  const canvasRef = useRef<HTMLCanvasElement>(null);
-  const data = useRef(previews);
-  const images = useRef(new Map<string, HTMLImageElement>());
-  const view = useRef({
-    x: 0,
-    y: -0.3,
-    down: false,
-    moved: 0,
-    px: 0,
-    py: 0
-  });
-  const hits = useRef<{ i: number; x: number; y: number; r: number }[]>([]);
+const graphEdges = [
+  [50, 48, 28, 28],
+  [50, 48, 75, 25],
+  [50, 48, 83, 59],
+  [50, 48, 30, 76],
+  [50, 48, 57, 17],
+  [50, 48, 56, 83],
+  [50, 48, 13, 52],
+  [75, 25, 92, 38],
+  [75, 25, 57, 17],
+  [83, 59, 70, 76],
+  [30, 76, 16, 85],
+  [28, 28, 40, 12],
+  [30, 76, 56, 83],
+  [57, 17, 40, 12],
+];
 
-  data.current = previews;
-
-  useEffect(() => {
-    const canvas = canvasRef.current!;
-    const ctx = canvas.getContext("2d")!;
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    const sphere = (i: number, n: number, r: number) => {
-      const y = 1 - (2 * (i + 0.5)) / n;
-      const s = Math.sqrt(1 - y * y);
-      const a = i * 2.39996;
-
-      return [
-        Math.cos(a) * s * r,
-        y * r,
-        Math.sin(a) * s * r
-      ];
-    };
-
-    const dust = Array.from({ length: 70 }, (_, i) => sphere(i, 70, 1));
-
-    const links = dust.flatMap((p, i) =>
-      dust
-        .map((q, j) => [
-          Math.hypot(
-            p[0] - q[0],
-            p[1] - q[1],
-            p[2] - q[2]
-          ),
-          j
-        ])
-        .sort((a, b) => a[0] - b[0])
-        .slice(1, 3)
-        .map(([, j]) => [i, j])
-    );
-
-    let frame = 0;
-
-    const draw = () => {
-      const v = view.current;
-      const w = canvas.clientWidth;
-      const h = canvas.clientHeight;
-      const d = window.devicePixelRatio || 1;
-
-      if (
-        canvas.width !== Math.round(w * d) ||
-        canvas.height !== Math.round(h * d)
-      ) {
-        canvas.width = Math.round(w * d);
-        canvas.height = Math.round(h * d);
-      }
-
-      ctx.setTransform(d, 0, 0, d, 0, 0);
-      ctx.clearRect(0, 0, w, h);
-
-      if (!v.down && !still) v.x += 0.0025;
-
-      const wide = w >= 1024;
-      const cx = wide ? w * 0.64 : w / 2;
-      const cy = h * (wide ? 0.5 : 0.45);
-      const R = Math.min(w, h) * (wide ? 0.38 : 0.34);
-      const size = Math.max(1, Math.min(w, h) / 650);
-
-      for (let i = 0; i < 180; i++) {
-        ctx.fillStyle = `rgba(255,255,255,${0.15 + (i % 5) * 0.09})`;
-
-        ctx.fillRect(
-          (i * 137.5 + v.x * (6 + (i % 3) * 8) + w * 10) % w,
-          (i * 91.7) % h,
-          1 + (i % 7 === 0 ? 1 : 0),
-          1 + (i % 7 === 0 ? 1 : 0)
-        );
-      }
-
-      const project = ([x, y, z]: number[]) => {
-        const x1 = x * Math.cos(v.x) - z * Math.sin(v.x);
-        const z1 = x * Math.sin(v.x) + z * Math.cos(v.x);
-
-        const y1 = y * Math.cos(v.y) - z1 * Math.sin(v.y);
-        const z2 = y * Math.sin(v.y) + z1 * Math.cos(v.y);
-
-        const s = 3 / (3 + z2);
-
-        return {
-          x: cx + x1 * R * s,
-          y: cy + y1 * R * s,
-          s,
-          z: z2
-        };
-      };
-
-      const line = (
-        a: { x: number; y: number },
-        b: { x: number; y: number },
-        color: string
-      ) => {
-        ctx.strokeStyle = color;
-        ctx.beginPath();
-        ctx.moveTo(a.x, a.y);
-        ctx.lineTo(b.x, b.y);
-        ctx.stroke();
-      };
-
-      const pts = dust.map(project);
-
-      links.forEach(([i, j]) => {
-        line(
-          pts[i],
-          pts[j],
-          `rgba(148,163,184,${0.14 * pts[i].s ** 3})`
-        );
-      });
-
-      pts.forEach((p) => {
-        ctx.fillStyle = `rgba(210,210,215,${Math.max(0.1, 0.5 - p.z * 0.4)})`;
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, 2 * p.s, 0, 7);
-        ctx.fill();
-      });
-
-      const list = data.current;
-      const center = project([0, 0, 0]);
-      const t = performance.now() / 2500;
-
-      const nodes = list.map((item, i) => ({
-        item,
-        i,
-        ...project(
-          sphere(i, list.length, list.length === 1 ? 0.7 : 0.85)
-        )
-      }));
-
-      nodes.forEach((n) => {
-        line(center, n, "rgba(148,163,184,0.38)");
-
-        const k = still ? 0.5 : (t + n.i * 0.17) % 1;
-
-        ctx.fillStyle = "#A5B4FC";
-        ctx.beginPath();
-
-        ctx.arc(
-          center.x + (n.x - center.x) * k,
-          center.y + (n.y - center.y) * k,
-          2.5,
-          0,
-          7
-        );
-
-        ctx.fill();
-      });
-
-      hits.current = [];
-
-      [...nodes, { ...center, item: null, i: -1 }]
-        .sort((a, b) => b.z - a.z)
-        .forEach((n) => {
-          const r = (n.item ? 28 : 36) * n.s * size;
-
-          ctx.save();
-
-          ctx.shadowColor = n.item ? "#818CF8" : "#A5B4FC";
-          ctx.shadowBlur = 30;
-          ctx.fillStyle = n.item ? "#202127" : "#A5B4FC";
-
-          ctx.beginPath();
-          ctx.arc(n.x, n.y, r, 0, 7);
-          ctx.fill();
-
-          ctx.shadowBlur = 0;
-
-          if (n.item) {
-            let img = images.current.get(n.item.url);
-
-            if (!img) {
-              img = new Image();
-              img.src = n.item.url;
-              images.current.set(n.item.url, img);
-            }
-
-            if (img.complete && img.naturalWidth) {
-              const side = Math.min(
-                img.naturalWidth,
-                img.naturalHeight
-              );
-
-              ctx.clip();
-
-              ctx.drawImage(
-                img,
-                (img.naturalWidth - side) / 2,
-                (img.naturalHeight - side) / 2,
-                side,
-                side,
-                n.x - r,
-                n.y - r,
-                r * 2,
-                r * 2
-              );
-            }
-
-            ctx.strokeStyle = "white";
-            ctx.lineWidth = 1.5;
-            ctx.stroke();
-          } else {
-            ctx.fillStyle = "#111318";
-            ctx.font = `${r * 1.2}px sans-serif`;
-            ctx.textAlign = "center";
-            ctx.textBaseline = "middle";
-            ctx.fillText("+", n.x, n.y);
-          }
-
-          ctx.restore();
-
-          hits.current.push({
-            i: n.i,
-            x: n.x,
-            y: n.y,
-            r
-          });
-        });
-
-      frame = requestAnimationFrame(draw);
-    };
-
-    draw();
-
-    return () => cancelAnimationFrame(frame);
-  }, []);
-
-  return (
-    <canvas
-      ref={canvasRef}
-      aria-label="3D preview of your photo graph. Drag to rotate."
-      className="h-full w-full cursor-grab touch-none active:cursor-grabbing"
-      onPointerDown={(e) => {
-        Object.assign(view.current, {
-          down: true,
-          moved: 0,
-          px: e.clientX,
-          py: e.clientY
-        });
-
-        e.currentTarget.setPointerCapture(e.pointerId);
-      }}
-      onPointerMove={(e) => {
-        const v = view.current;
-
-        if (!v.down) return;
-
-        const dx = e.clientX - v.px;
-        const dy = e.clientY - v.py;
-
-        v.x -= dx * 0.006;
-        v.y = Math.max(
-          -1.2,
-          Math.min(1.2, v.y - dy * 0.006)
-        );
-
-        v.moved += Math.abs(dx) + Math.abs(dy);
-
-        v.px = e.clientX;
-        v.py = e.clientY;
-      }}
-      onPointerCancel={() => {
-        view.current.down = false;
-      }}
-      onPointerUp={(e) => {
-        view.current.down = false;
-
-        if (view.current.moved > 6) return;
-
-        const box = e.currentTarget.getBoundingClientRect();
-
-        const hit = [...hits.current]
-          .reverse()
-          .find(
-            (n) =>
-              Math.hypot(
-                e.clientX - box.left - n.x,
-                e.clientY - box.top - n.y
-              ) < n.r
-          );
-
-        if (hit) hit.i < 0 ? onAdd() : onOpen(hit.i);
-      }}
-    />
-  );
-}
-
-export default function page() {
+export default function Page() {
   const inputRef = useRef<HTMLInputElement>(null);
-  const router = useRouter();
   const [files, setFiles] = useState<File[]>([]);
-  const [previews, setPreviews] = useState<Preview[]>([]);
-  const [active, setActive] = useState<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [activeNav, setActiveNav] = useState("Overview");
+  const [search, setSearch] = useState("");
+  const [user, setUser] = useState<{
+    name: string;
+    email: string;
+    profilePic: string;
+    created_at: string;
+  } | null>(null);
+  const supabase = createClient();
 
-  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
-    if (!e.target.files) {
-      console.log("no files");
-    }
-
-    const selectedFiles = Array.from(e.target.files ?? []);
-
-    const Previews = selectedFiles.map((file) => ({
-      file,
-      url: URL.createObjectURL(file)
-    }));
-
-    setFiles((prev: any) => [...prev, ...selectedFiles]);
-    setPreviews((prev) => [...prev, ...Previews]);
+  const addFiles = (incoming: FileList | null) => {
+    if (!incoming) return;
+    setFiles((prev) => [...prev, ...Array.from(incoming)]);
   };
 
-  console.log(files);
-  console.log(previews);
-
-  const MODEL_URL = "/models";
-
-
-  const [groups, setgroups] = useState<string[][]>([])
-
-
-  const handSubmit = async () => {
-
+  const fetchUser = async () => {
     try {
-      const used = new Set<number>();
+      const userId = localStorage.getItem("user_id");
 
-      const threshold = 0.5;
+      const { data, error } = await supabase
+        .from("users")
+        .select("*")
+        .eq("id", userId)
+        .single();
 
-      const newgroup: string[][] = []
+      console.log(data);
 
-      if (files.length === 0) return;
+      if (data) setUser(data);
 
-      console.log(files);
-
-      await faceapi.tf.setBackend("cpu");
-      await faceapi.tf.ready();
-
-      await Promise.all([
-        faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
-        faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
-        faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
-      ]);
-
-      console.log("loaded");
-
-      const extractFaces = await Promise.all(
-        previews.map(async (item) => {
-          const img = await faceapi.bufferToImage(item.file);
-
-          const detection = await faceapi
-            .detectSingleFace(
-              img,
-              new faceapi.TinyFaceDetectorOptions()
-            )
-            .withFaceLandmarks()
-            .withFaceDescriptor();
-
-          return {
-            name: item.file.name,
-            descriptor: detection ? detection.descriptor : null,
-            url: item.url
-          };
-        })
-      );
-
-      console.log(extractFaces);
-
-      const imagesWithFaces = extractFaces.filter((img) => {
-        return img.descriptor !== null;
-      });
-
-      console.log("imagesWithFaces", imagesWithFaces);
-
-      for (let i = 0; i < imagesWithFaces.length; i++) {
-
-        if (used.has(i)) continue
-
-        const group = [imagesWithFaces[i].url]
-
-        used.add(i)
-
-        for (let j = i + 1; j < imagesWithFaces.length; j++) {
-
-          if (used.has(j)) continue;
-
-          const distance = faceapi.euclideanDistance(
-            imagesWithFaces[i].descriptor!,
-            imagesWithFaces[j].descriptor!
-          );
-
-          if (distance < threshold) {
-            group.push(imagesWithFaces[j].url)
-            used.add(j)
-          }
-
-          console.log({
-            image1: imagesWithFaces[i].url,
-            image2: imagesWithFaces[j].url,
-            distance,
-            isMatch: distance < threshold
-          });
-        }
-
-        newgroup.push(group);
+      if (error) {
+        console.log(error);
       }
-
-      setgroups(newgroup)
-      sessionStorage.setItem("imageGroups", JSON.stringify(newgroup));
-      router.push("/graph");
-
     } catch (error) {
       console.log(error);
     }
   };
 
-
-  console.log(groups)
-
-  const [busy, setBusy] = useState(false);
-  const [dragging, setDragging] = useState(false);
-
-  const scroller = useRef<HTMLDivElement | null>(null);
-
-  const browse = () => inputRef.current!.click();
-
-  const build = async () => {
-    setBusy(true);
-
-    try {
-      await handSubmit();
-    } finally {
-      setBusy(false);
-    }
-  };
-  const step = (dir: number) =>
-    scroller.current?.scrollBy({
-      left: dir * scroller.current.clientWidth,
-      behavior: "smooth"
-    });
+  useEffect(() => {
+    fetchUser();
+  }, []);
 
   return (
-    <main
-      style={{ colorScheme: "dark" }}
-      className={`${font.className} isolate min-h-dvh overflow-x-hidden bg-[#090A0D] text-[#F3F3F0] antialiased selection:bg-indigo-400/30`}
-      onDragOver={(e) => {
-        e.preventDefault();
-        setDragging(true);
-      }}
-      onDragLeave={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-          setDragging(false);
-        }
-      }}
-      onDrop={(e) => {
-        e.preventDefault();
-        setDragging(false);
-
-        const dropped = Array.from(e.dataTransfer.files).filter(
-          (f) => f.type.startsWith("image/")
-        );
-
-        handleFileChange({
-          target: { files: dropped }
-        } as unknown as ChangeEvent<HTMLInputElement>);
-      }}
-    >
-      <style>{`
-        @keyframes rise {
-          from {
-            opacity: 0;
-            translate: 0 18px;
-            filter: blur(8px);
-          }
-        }
-
-        .rise {
-          animation: rise .7s cubic-bezier(.2,.8,.2,1) backwards;
-        }
-
-        button:focus-visible,
-        a:focus-visible {
-          outline: 2px solid #A5B4FC;
-          outline-offset: 4px;
-        }
-
-        .premium-scroll::-webkit-scrollbar {
-          height: 3px;
-          width: 4px;
-        }
-
-        .premium-scroll::-webkit-scrollbar-thumb {
-          background: rgba(255,255,255,.18);
-          border-radius: 20px;
-        }
-
-        @media (prefers-reduced-motion: reduce) {
-          .rise {
-            animation: none;
-          }
-        }
-      `}</style>
-
-      <div
-        aria-hidden
-        className="fixed inset-0 -z-10 bg-[radial-gradient(ellipse_at_70%_45%,rgba(99,102,241,0.09),transparent_42%),radial-gradient(ellipse_at_10%_90%,rgba(99,102,241,0.045),transparent_40%),linear-gradient(145deg,#101116,#090A0D_55%,#0D0E13)]"
-      />
-
-      <header className="relative z-20 mx-auto flex h-[82px] max-w-[1500px] items-center justify-between border-b border-white/[0.07] px-6 lg:px-12">
-        <a href="#" className="flex items-center gap-3">
-          <div className="grid h-9 w-9 place-items-center rounded-xl border border-white/10 bg-white/[0.06]">
-            <span className="text-[19px] font-semibold tracking-tighter">
-              a.
-            </span>
-          </div>
-
-          <span className="text-[21px] font-semibold tracking-[-0.06em]">
-            anvay<span className="text-[#85899A]">.</span>
-          </span>
-        </a>
-
-        <nav className="flex items-center gap-1 rounded-full border border-white/[0.08] bg-white/[0.025] p-1">
-          <a
-            href="#"
-            className="rounded-full bg-white/[0.10] px-5 py-2 text-[12px] font-medium text-white"
-          >
-            Workspace
-          </a>
-
-          <a
-            href="#"
-            className="rounded-full px-5 py-2 text-[12px] text-white/45 transition hover:text-white"
-          >
-            Graph
-          </a>
-
-          <a
-            href="#"
-            className="rounded-full px-5 py-2 text-[12px] text-white/45 transition hover:text-white"
-          >
-            Shared
-          </a>
-        </nav>
-
-        <div className="hidden items-center gap-2 text-[11px] text-white/40 sm:flex">
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-          LOCAL WORKSPACE
-        </div>
-      </header>
-
-      <input
-        type="file"
-        multiple
-        accept="image/*,.pdf"
-        ref={inputRef}
-        onChange={handleFileChange}
-        className="hidden"
-      />
-
-      <div className="fixed inset-0">
-        <Graph3D
-          previews={previews}
-          onOpen={setActive}
-          onAdd={browse}
-        />
+    <main className="min-h-screen bg-[#090A0C] text-[#EAE9E4] selection:bg-[#C7B58A]/30">
+      <div className="pointer-events-none fixed inset-0 overflow-hidden">
+        <div className="absolute -right-40 -top-40 h-[600px] w-[600px] rounded-full bg-[#B69A63]/[0.045] blur-[170px]" />
+        <div className="absolute -bottom-60 left-[25%] h-[550px] w-[550px] rounded-full bg-[#73839A]/[0.035] blur-[170px]" />
       </div>
 
-      <section className="pointer-events-none relative z-10 mx-auto flex min-h-[calc(100dvh-82px)] max-w-[1500px] flex-col justify-between gap-8 px-6 pb-6 pt-12 lg:px-12 lg:py-10">
-
-        <div className="pointer-events-none rise max-w-[470px] lg:mt-[10vh]">
-          <div className="mb-7 flex items-center gap-3">
-            <span className="h-px w-8 bg-indigo-300/70" />
-
-            <span className="text-[10px] font-semibold uppercase tracking-[0.25em] text-white/40">
-              A new way to remember
+      <div className="relative flex min-h-screen">
+        <aside className="hidden w-[248px] shrink-0 flex-col border-r border-white/[0.06] bg-[#0C0D0F]/90 px-5 py-6 lg:flex">
+          <div className="mb-11 flex items-center gap-3 px-2">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#C7B58A]/20 bg-[#C7B58A]/[0.09] text-[#C7B58A]">
+              <BrainCircuit size={20} strokeWidth={1.5} />
+            </div>
+            <span className="text-[21px] font-semibold tracking-[-1.2px]">
+              anvay<span className="text-[#C7B58A]">.</span>
             </span>
           </div>
 
-          <h1 className="text-[48px] font-medium leading-[1.04] tracking-[-0.065em] text-[#F5F5F2] sm:text-[58px] lg:text-[76px]">
-            Your memories,
-            <span className="block text-[#777C8C]">
-              connected.
-            </span>
-          </h1>
+          <button className="mb-8 flex items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] p-3 text-left transition hover:bg-white/[0.05]">
+            {user?.profilePic ? (
+              <img
+                src={user.profilePic}
+                alt={user.name || "Profile"}
+                className="h-9 w-9 rounded-lg border border-white/10 object-cover"
+              />
+            ) : (
+              <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-gradient-to-br from-[#D6C29B] to-[#75664C] text-xs font-bold text-[#171610]">
+                {user?.name?.charAt(0)?.toUpperCase() || "U"}
+              </div>
+            )}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-medium">
+                {user?.name || "Personal workspace"}
+              </p>
+              <p className="mt-1 truncate text-[10px] text-[#777B80]">
+                {user?.email || "Loading profile..."}
+              </p>
+            </div>
+            <ChevronDown size={14} className="text-[#777B80]" />
+          </button>
 
-          <p className="mt-6 max-w-[330px] text-[14px] leading-[1.9] text-white/45 lg:text-[15px]">
-            A visual space for your photographs. Discover connections,
-            organize moments, and bring your memories together.
-          </p>
-
-          <div className="mt-9 hidden items-center gap-5 text-[11px] text-white/40 lg:flex">
-            <span>01 — ADD PHOTOS</span>
-            <span className="h-px w-8 bg-white/15" />
-            <span>02 — CONNECT</span>
+          <div className="mb-3 px-2 text-[9px] font-semibold uppercase tracking-[2px] text-[#666A70]">
+            WORKSPACE
           </div>
-        </div>
 
-        <div className="pointer-events-auto rise mx-auto w-full max-w-[850px] [animation-delay:.15s]">
+          <nav className="space-y-1">
+            {navigation.map((item) => {
+              const Icon = item.icon;
+              const active = activeNav === item.label;
 
-          <div className="overflow-hidden rounded-[22px] border border-white/[0.10] bg-[#14151A]/90 shadow-[0_25px_80px_rgba(0,0,0,0.55)] backdrop-blur-3xl">
+              return (
+                <button
+                  key={item.label}
+                  onClick={() => setActiveNav(item.label)}
+                  className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[12px] transition-all ${
+                    active
+                      ? "border border-[#C7B58A]/10 bg-[#C7B58A]/[0.09] text-[#E2D2AF]"
+                      : "border border-transparent text-[#85878A] hover:bg-white/[0.035] hover:text-white"
+                  }`}
+                >
+                  <Icon size={16} strokeWidth={1.7} />
+                  {item.label}
+                  {item.label === "Knowledge Graph" && (
+                    <span className="ml-auto rounded bg-white/[0.05] px-1.5 py-0.5 text-[9px] text-[#85878A]">
+                      NEW
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
 
-            <div className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:px-6">
+          <div className="mt-auto">
+            <div className="mb-5 rounded-xl border border-[#C7B58A]/10 bg-gradient-to-br from-[#C7B58A]/[0.09] to-transparent p-4">
+              <div className="mb-3 flex items-center gap-2 text-[#C7B58A]">
+                <Sparkles size={15} />
+                <span className="text-[11px] font-medium">
+                  Anvay Intelligence
+                </span>
+              </div>
+              <p className="text-[11px] leading-5 text-[#929087]">
+                Your knowledge, ready to work with any AI.
+              </p>
+              <button className="mt-4 flex items-center gap-2 text-[10px] font-medium text-[#D6C29B] transition hover:text-white">
+                Explore connections <ArrowUpRight size={13} />
+              </button>
+            </div>
 
-              <div className="shrink-0 sm:w-[170px]">
-                <div className="flex items-center gap-2">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            <button className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[12px] text-[#85878A] transition hover:bg-white/[0.04] hover:text-white">
+              <Settings2 size={16} /> Settings
+            </button>
+            <button className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-[12px] text-[#85878A] transition hover:bg-white/[0.04] hover:text-white">
+              <CircleHelp size={16} /> Help & support
+            </button>
+          </div>
+        </aside>
 
-                  <p className="text-[13px] font-semibold text-white/90">
-                    Your collection
-                  </p>
+        <section className="min-w-0 flex-1">
+          <header className="sticky top-0 z-30 flex h-[72px] items-center justify-between border-b border-white/[0.06] bg-[#090A0C]/85 px-5 backdrop-blur-2xl md:px-9">
+            <div className="flex items-center gap-3 lg:hidden">
+              <BrainCircuit size={21} className="text-[#C7B58A]" />
+              <span className="text-lg font-semibold tracking-tight">
+                anvay<span className="text-[#C7B58A]">.</span>
+              </span>
+            </div>
+
+            <div className="hidden items-center gap-2 text-[11px] text-[#74777D] lg:flex">
+              <span>Workspace</span>
+              <span className="text-[#44474B]">/</span>
+              <span className="text-[#E2DED3]">{activeNav}</span>
+            </div>
+
+            <div className="mx-4 flex h-10 w-full max-w-[400px] items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3.5 transition focus-within:border-[#C7B58A]/30">
+              <Search size={15} className="shrink-0 text-[#777B80]" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search anything in your knowledge..."
+                className="w-full bg-transparent text-xs text-[#EAE9E4] outline-none placeholder:text-[#656970]"
+              />
+              <span className="hidden shrink-0 rounded border border-white/[0.08] px-1.5 py-1 text-[9px] text-[#777B80] sm:block">
+                ⌘ K
+              </span>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-3">
+              <div className="h-5 w-px bg-white/[0.08]" />
+              <button
+                className="flex items-center gap-2"
+                title={user?.email || "Account"}
+              >
+                {user?.profilePic ? (
+                  <img
+                    src={user.profilePic}
+                    alt={user.name || "Profile"}
+                    className="h-8 w-8 rounded-full border border-[#C7B58A]/25 object-cover"
+                  />
+                ) : (
+                  <div className="flex h-8 w-8 items-center justify-center rounded-full border border-[#C7B58A]/25 bg-gradient-to-br from-[#D6C29B] to-[#71644E] text-[11px] font-bold text-[#171610]">
+                    {user?.name?.charAt(0)?.toUpperCase() || "U"}
+                  </div>
+                )}
+                <ChevronDown
+                  size={13}
+                  className="hidden text-[#777B80] sm:block"
+                />
+              </button>
+            </div>
+          </header>
+
+          <div className="mx-auto max-w-[1600px] px-5 pb-10 pt-8 md:px-9">
+            <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <div className="mb-2 flex items-center gap-2 text-[9px] font-medium uppercase tracking-[2.5px] text-[#89877E]">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#A5B18C]" />
+                  YOUR PERSONAL UNIVERSE
                 </div>
-
-                <p className="mt-1 text-[11px] text-white/35">
-                  {files.length} photos in your library
+                <h1 className="text-[29px] font-medium tracking-[-1.5px] md:text-[34px]">
+                  Good to see you, {user?.name?.split(" ")[0] || "there"}.
+                </h1>
+                <p className="mt-2 text-[12px] text-[#85878A]">
+                  {user?.email ||
+                    "Your ideas, documents and knowledge — all in one place."}
                 </p>
               </div>
 
-              <div className="premium-scroll flex min-w-0 flex-1 items-center gap-2 overflow-x-auto">
-                {previews.length === 0 ? (
-                  <p className="py-3 text-[11px] text-white/35">
-                    Your photos will appear here
-                  </p>
-                ) : (
-                  previews.map((item, index) => (
-                    <div
-                      key={item.url}
-                      className="group relative shrink-0"
-                    >
-                      <img
-                        src={item.url}
-                        alt={item.file.name}
-                        onClick={() => setActive(index)}
-                        className="h-12 w-12 cursor-zoom-in rounded-xl border border-white/10 object-cover transition hover:scale-105"
-                      />
-
-                      <button
-                        aria-label={`Remove ${item.file.name}`}
-                        onClick={() => {
-                          URL.revokeObjectURL(item.url);
-
-                          setPreviews((prev) =>
-                            prev.filter((_, i) => i !== index)
-                          );
-
-                          setFiles((prev) =>
-                            prev.filter((_, i) => i !== index)
-                          );
-                        }}
-                        className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-[#E8E9F0] text-[10px] text-black opacity-0 transition group-hover:opacity-100"
-                      >
-                        ✕
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-
-              <div className="flex shrink-0 items-center gap-2">
-                <button
-                  onClick={browse}
-                  className="rounded-xl border border-white/10 bg-white/[0.05] px-4 py-3 text-[11px] font-medium text-white/75 transition hover:bg-white/10"
-                >
-                  + Add photos
-                </button>
-
-                <button
-                  onClick={build}
-                  disabled={busy || files.length === 0}
-                  className="rounded-xl bg-[#E8E9F0] px-5 py-3 text-[11px] font-semibold text-[#111217] transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-35"
-                >
-                  {busy ? "Building..." : "Build graph ↗"}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <p className="mt-3 text-center text-[10px] tracking-wide text-white/30">
-            Drag to rotate · Select a node to explore
-          </p>
-        </div>
-      </section>
-
-      {dragging && (
-        <div className="pointer-events-none fixed inset-4 z-40 grid place-items-center rounded-[28px] border border-dashed border-indigo-300/70 bg-black/80 text-center text-[17px] font-medium tracking-tight text-white backdrop-blur-xl">
-          <div>
-            <div className="mb-3 text-3xl text-indigo-300">＋</div>
-            Drop photographs to add them
-          </div>
-        </div>
-      )}
-
-      {active !== null && previews.length > 0 && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Photo viewer"
-          className="fixed inset-0 z-50 bg-[#08090D]/95 backdrop-blur-2xl"
-          onKeyDown={(e) => {
-            if (e.key === "Escape") setActive(null);
-
-            if (e.key === "ArrowLeft") {
-              e.preventDefault();
-              step(-1);
-            }
-
-            if (e.key === "ArrowRight") {
-              e.preventDefault();
-              step(1);
-            }
-          }}
-        >
-          <div
-            ref={(el) => {
-              scroller.current = el;
-
-              if (el && !el.dataset.ready) {
-                el.dataset.ready = "1";
-                el.scrollLeft = active * el.clientWidth;
-              }
-            }}
-            className="flex h-full snap-x snap-mandatory overflow-x-auto"
-          >
-            {previews.map((item) => (
-              <figure
-                key={item.url}
-                className="flex h-full w-full shrink-0 snap-center items-center justify-center p-6"
+              <button
+                onClick={() => inputRef.current?.click()}
+                className="flex h-10 items-center gap-2 rounded-lg bg-[#D6C29B] px-4 text-[11px] font-semibold text-[#171610] shadow-[0_4px_25px_rgba(199,181,138,0.12)] transition hover:bg-[#E6D6B4]"
               >
-                <div className="rise flex max-h-[80%] max-w-full flex-col rounded-2xl border border-white/10 bg-[#17181E] p-3 shadow-2xl">
-                  <img
-                    src={item.url}
-                    alt={item.file.name}
-                    className="max-h-[60vh] max-w-full rounded-lg object-contain"
+                <Plus size={15} /> Add knowledge
+              </button>
+            </div>
+
+            <div className="mb-7 grid grid-cols-2 gap-3 xl:grid-cols-4">
+              {[
+                {
+                  label: "Total documents",
+                  value: files.length.toString(),
+                  detail: "Files added this session",
+                  icon: FileText,
+                  color: "#D6C29B",
+                },
+                {
+                  label: "Knowledge nodes",
+                  value: "0",
+                  detail: "Waiting for your first upload",
+                  icon: Network,
+                  color: "#A5B2C4",
+                },
+                {
+                  label: "Collections",
+                  value: "0",
+                  detail: "Organize your knowledge",
+                  icon: Folder,
+                  color: "#A8B69B",
+                },
+                {
+                  label: "AI connections",
+                  value: "0",
+                  detail: "Connect your AI tools",
+                  icon: Zap,
+                  color: "#C4A9B8",
+                },
+              ].map((stat) => {
+                const Icon = stat.icon;
+                return (
+                  <div
+                    key={stat.label}
+                    className="group rounded-xl border border-white/[0.065] bg-[#111214]/80 p-4 transition duration-300 hover:border-white/[0.12] hover:bg-[#151619]"
+                  >
+                    <div className="mb-4 flex items-center justify-between">
+                      <span className="text-[10px] text-[#85878A]">
+                        {stat.label}
+                      </span>
+                      <Icon
+                        size={16}
+                        style={{ color: stat.color }}
+                        strokeWidth={1.6}
+                      />
+                    </div>
+                    <div className="text-[27px] font-medium tracking-[-1px]">
+                      {stat.value}
+                    </div>
+                    <p className="mt-1 text-[9px] text-[#666A70]">
+                      {stat.detail}
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_310px]">
+              <div className="min-w-0 overflow-hidden rounded-2xl border border-white/[0.07] bg-[#101113]">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.055] px-5 py-4">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#C7B58A]/15 bg-[#C7B58A]/[0.07] text-[#C7B58A]">
+                      <Network size={16} />
+                    </div>
+                    <div>
+                      <h2 className="text-[12px] font-medium">
+                        Knowledge graph
+                      </h2>
+                      <p className="mt-0.5 text-[9px] text-[#74777D]">
+                        Visual map of your connected knowledge
+                      </p>
+                    </div>
+                  </div>
+
+                  <button className="flex items-center gap-2 rounded-lg border border-white/[0.07] px-3 py-2 text-[10px] text-[#85878A] transition hover:bg-white/[0.05] hover:text-white">
+                    <GitBranch size={13} /> Explore graph
+                    <ArrowUpRight size={12} />
+                  </button>
+                </div>
+
+                <div className="relative min-h-[410px] overflow-hidden bg-[#0C0D0F]">
+                  <div
+                    className="pointer-events-none absolute inset-0 opacity-[0.055]"
+                    style={{
+                      backgroundImage:
+                        "radial-gradient(circle, #A8A08E 1px, transparent 1px)",
+                      backgroundSize: "24px 24px",
+                    }}
                   />
 
-                  <figcaption className="w-0 min-w-full truncate pt-3 text-center text-[12px] font-medium text-white/75">
-                    {item.file.name}
-                  </figcaption>
+                  <div className="pointer-events-none absolute left-[10%] top-[5%] h-[400px] w-[400px] rounded-full bg-[#B69A63]/[0.035] blur-[100px]" />
+                  <div className="pointer-events-none absolute bottom-0 right-0 h-[300px] w-[300px] rounded-full bg-[#73839A]/[0.035] blur-[100px]" />
+
+                  <div className="pointer-events-none absolute inset-0 opacity-[0.5]">
+                    <svg
+                      viewBox="0 0 100 100"
+                      preserveAspectRatio="none"
+                      className="h-full w-full"
+                    >
+                      <defs>
+                        <linearGradient
+                          id="edge"
+                          x1="0"
+                          y1="0"
+                          x2="1"
+                          y2="1"
+                        >
+                          <stop
+                            offset="0"
+                            stopColor="#C7B58A"
+                            stopOpacity="0.03"
+                          />
+                          <stop
+                            offset=".5"
+                            stopColor="#C7B58A"
+                            stopOpacity=".5"
+                          />
+                          <stop
+                            offset="1"
+                            stopColor="#8799B1"
+                            stopOpacity=".08"
+                          />
+                        </linearGradient>
+                      </defs>
+                      {graphEdges.map((edge, i) => (
+                        <line
+                          key={i}
+                          x1={edge[0]}
+                          y1={edge[1]}
+                          x2={edge[2]}
+                          y2={edge[3]}
+                          stroke="url(#edge)"
+                          strokeWidth=".16"
+                          strokeDasharray="1 1"
+                        />
+                      ))}
+                    </svg>
+
+                    {graphNodes.map((node, i) => (
+                      <div
+                        key={i}
+                        className="absolute -translate-x-1/2 -translate-y-1/2"
+                        style={{
+                          left: `${node.x}%`,
+                          top: `${node.y}%`,
+                        }}
+                      >
+                        <div
+                          className="rounded-full"
+                          style={{
+                            width: node.size,
+                            height: node.size,
+                            background: node.color,
+                            boxShadow: `0 0 16px ${node.color}70`,
+                          }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="relative z-10 flex min-h-[410px] items-center justify-center px-5 py-10">
+                    <div
+                      onDragEnter={(e) => {
+                        e.preventDefault();
+                        setDragging(true);
+                      }}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragging(true);
+                      }}
+                      onDragLeave={(e) => {
+                        e.preventDefault();
+                        if (
+                          !e.currentTarget.contains(e.relatedTarget as Node)
+                        ) {
+                          setDragging(false);
+                        }
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setDragging(false);
+                        addFiles(e.dataTransfer.files);
+                      }}
+                      onClick={() => inputRef.current?.click()}
+                      className={`group w-full max-w-[420px] cursor-pointer rounded-2xl border px-7 py-8 text-center backdrop-blur-2xl transition-all duration-300 ${
+                        dragging
+                          ? "scale-[1.02] border-[#D6C29B]/60 bg-[#C7B58A]/[0.12]"
+                          : "border-[#C7B58A]/20 bg-[#111214]/90 shadow-[0_20px_90px_rgba(0,0,0,0.5)] hover:-translate-y-1 hover:border-[#C7B58A]/40 hover:bg-[#151619]/95"
+                      }`}
+                    >
+                      <div className="relative mx-auto mb-5 flex h-[58px] w-[58px] items-center justify-center rounded-[18px] border border-[#C7B58A]/25 bg-[#C7B58A]/[0.09] text-[#D6C29B] transition duration-300 group-hover:scale-105 group-hover:shadow-[0_0_35px_rgba(199,181,138,0.12)]">
+                        <Upload size={23} strokeWidth={1.5} />
+                      </div>
+
+                      <div className="text-[18px] font-medium tracking-[-0.6px]">
+                        {dragging
+                          ? "Drop your files"
+                          : "Start building your universe"}
+                      </div>
+
+                      <p className="mx-auto mt-2 max-w-[300px] text-[11px] leading-6 text-[#85878A]">
+                        Add your documents, research, notes and ideas. Watch
+                        your knowledge come together.
+                      </p>
+
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          inputRef.current?.click();
+                        }}
+                        className="mt-6 inline-flex h-10 items-center gap-2 rounded-lg bg-[#D6C29B] px-5 text-[11px] font-semibold text-[#171610] transition hover:bg-[#E6D6B4]"
+                      >
+                        <Plus size={15} />
+                        Upload your first files
+                      </button>
+
+                      <div className="mt-5 flex flex-wrap justify-center gap-2">
+                        {["PDF", "DOCX", "TXT", "MD", "IMAGES"].map(
+                          (type) => (
+                            <span
+                              key={type}
+                              className="rounded-md border border-white/[0.07] bg-white/[0.025] px-2 py-1 text-[8px] tracking-wider text-[#777B80]"
+                            >
+                              {type}
+                            </span>
+                          ),
+                        )}
+                      </div>
+
+                      <p className="mt-5 text-[9px] text-[#64676C]">
+                        or simply drag and drop files anywhere here
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="absolute bottom-4 left-4 flex items-center gap-2">
+                    <span className="rounded-md border border-white/[0.07] bg-[#101113]/80 px-2.5 py-1.5 text-[9px] text-[#74777D] backdrop-blur-xl">
+                      GRAPH VIEW
+                    </span>
+                    <span className="rounded-md border border-white/[0.07] bg-[#101113]/80 px-2.5 py-1.5 text-[9px] text-[#74777D] backdrop-blur-xl">
+                      3D SPACE
+                    </span>
+                  </div>
+
+                  <div className="absolute bottom-4 right-4 flex items-center gap-2 text-[9px] text-[#74777D]">
+                    <span className="h-1.5 w-1.5 rounded-full bg-[#A5B18C]" />
+                    Waiting for knowledge
+                  </div>
                 </div>
-              </figure>
-            ))}
+              </div>
+
+              <div className="flex flex-col gap-5">
+                <div className="rounded-2xl border border-white/[0.07] bg-[#111214] p-5">
+                  <div className="mb-5 flex items-center justify-between">
+                    <h3 className="text-[12px] font-medium">Your storage</h3>
+                    <HardDrive size={15} className="text-[#A99B80]" />
+                  </div>
+
+                  <div className="mb-2 flex items-end justify-between">
+                    <span className="text-[25px] font-medium tracking-tight">
+                      0 <span className="text-[12px] text-[#777B80]">MB</span>
+                    </span>
+                    <span className="text-[10px] text-[#777B80]">of 5 GB</span>
+                  </div>
+
+                  <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.07]">
+                    <div className="h-full w-0 rounded-full bg-[#C7B58A]" />
+                  </div>
+
+                  <p className="mt-3 text-[9px] text-[#74777D]">
+                    Your workspace is ready for its first files.
+                  </p>
+                </div>
+
+                <div className="flex-1 rounded-2xl border border-[#C7B58A]/10 bg-gradient-to-br from-[#C7B58A]/[0.075] to-[#111214] p-5">
+                  <div className="mb-4 flex items-center justify-between">
+                    <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#C7B58A]/15 bg-[#C7B58A]/[0.08] text-[#C7B58A]">
+                      <BrainCircuit size={17} />
+                    </div>
+                    <span className="rounded-full border border-white/[0.08] px-2 py-1 text-[8px] uppercase tracking-wider text-[#85878A]">
+                      Not connected
+                    </span>
+                  </div>
+
+                  <h3 className="text-[13px] font-medium">
+                    Bring AI into your world.
+                  </h3>
+
+                  <p className="mt-2 text-[11px] leading-6 text-[#85878A]">
+                    Connect your knowledge to the AI tools you already use. One
+                    library, multiple AI experiences.
+                  </p>
+
+                  <div className="my-5 h-px bg-white/[0.06]" />
+
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/[0.04] text-[#B9AD96]">
+                      <Sparkles size={15} />
+                    </div>
+                    <div>
+                      <p className="text-[10px] text-[#D0CDC4]">
+                        AI-ready library
+                      </p>
+                      <p className="mt-1 text-[9px] text-[#74777D]">
+                        Your context, wherever you work.
+                      </p>
+                    </div>
+                  </div>
+
+                  <button className="mt-5 flex items-center gap-2 text-[10px] font-medium text-[#D6C29B] transition hover:text-white">
+                    Explore integrations <ArrowUpRight size={13} />
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {files.length > 0 && (
+              <div className="mt-6 rounded-2xl border border-[#C7B58A]/15 bg-[#111214] p-5">
+                <div className="mb-4 flex items-center justify-between">
+                  <div>
+                    <h3 className="text-[12px] font-medium">Selected files</h3>
+                    <p className="mt-1 text-[10px] text-[#74777D]">
+                      {files.length} files ready to be added
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setFiles([])}
+                    className="text-[10px] text-[#85878A] hover:text-white"
+                  >
+                    Clear all
+                  </button>
+                </div>
+
+                <div className="space-y-2">
+                  {files.map((file, i) => (
+                    <div
+                      key={`${file.name}-${i}`}
+                      className="flex items-center gap-3 rounded-lg bg-white/[0.025] px-3 py-2.5"
+                    >
+                      {file.type.startsWith("image/") ? (
+                        <ImageIcon size={15} className="text-[#C7B58A]" />
+                      ) : (
+                        <FileText size={15} className="text-[#C7B58A]" />
+                      )}
+                      <span className="min-w-0 flex-1 truncate text-xs text-[#C5C1B7]">
+                        {file.name}
+                      </span>
+                      <span className="text-[10px] text-[#77766E]">
+                        {(file.size / 1024 / 1024).toFixed(2)} MB
+                      </span>
+                      <button
+                        onClick={() =>
+                          setFiles((prev) =>
+                            prev.filter((_, index) => index !== i),
+                          )
+                        }
+                        className="text-[#77766E] transition hover:text-white"
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <button
+                  onClick={() => console.log("Selected files:", files)}
+                  className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#D6C29B] text-xs font-semibold text-[#171610] transition hover:bg-[#E6D6B4]"
+                >
+                  Continue with {files.length} files
+                  <ArrowUpRight size={15} />
+                </button>
+              </div>
+            )}
+
+            <footer className="mt-8 flex flex-wrap items-center justify-between gap-3 text-[9px] text-[#64676C]">
+              <span className="flex items-center gap-2">
+                <ShieldCheck size={12} className="text-[#A5B18C]" />
+                Your personal knowledge workspace
+              </span>
+              <span className="tracking-[1.5px]">
+                ANVAY · KNOWLEDGE WITHOUT BOUNDARIES
+              </span>
+            </footer>
           </div>
+        </section>
+      </div>
 
-          <button
-            autoFocus
-            onClick={() => setActive(null)}
-            aria-label="Close viewer"
-            className="absolute right-5 top-[calc(env(safe-area-inset-top)+1rem)] grid h-11 w-11 place-items-center rounded-full border border-white/10 bg-white/10 text-white transition hover:bg-white hover:text-black"
-          >
-            ✕
-          </button>
-
-          <button
-            onClick={() => step(-1)}
-            aria-label="Previous photo"
-            className="absolute left-5 top-1/2 hidden h-12 w-12 rounded-full border border-white/10 bg-white/5 text-2xl text-white/70 transition hover:bg-white/15 lg:block"
-          >
-            ‹
-          </button>
-
-          <button
-            onClick={() => step(1)}
-            aria-label="Next photo"
-            className="absolute right-5 top-1/2 hidden h-12 w-12 rounded-full border border-white/10 bg-white/5 text-2xl text-white/70 transition hover:bg-white/15 lg:block"
-          >
-            ›
-          </button>
-        </div>
-      )}
+      <input
+        ref={inputRef}
+        type="file"
+        multiple
+        accept=".pdf,.doc,.docx,.txt,.md,.png,.jpg,.jpeg,.webp"
+        className="hidden"
+        onChange={(e) => {
+          addFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
     </main>
   );
 }
