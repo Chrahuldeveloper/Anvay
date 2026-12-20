@@ -1,7 +1,6 @@
-
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { ChangeEvent, useEffect, useRef, useState } from "react";
 import {
   ArrowUpRight,
   BrainCircuit,
@@ -10,6 +9,7 @@ import {
   CircleHelp,
   FileText,
   Folder,
+  FolderPlus,
   HardDrive,
   Image as ImageIcon,
   LayoutDashboard,
@@ -25,6 +25,8 @@ import {
   GitBranch,
 } from "lucide-react";
 import { createClient } from "@/utils/supabase/client";
+import * as faceapi from "face-api.js";
+import { useRouter } from "next/navigation";
 
 const navigation = [
   { label: "Overview", icon: LayoutDashboard },
@@ -65,11 +67,31 @@ const graphEdges = [
   [57, 17, 40, 12],
 ];
 
+
+type Preview = { file: File; url: string };
+
+type Collection = { id: string; name: string };
+
+interface ImageItem {
+  name: string;
+  url: string;
+  descriptor: Float32Array;
+
+}
+
+
 export default function Page() {
+
+
+
   const inputRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
   const [activeNav, setActiveNav] = useState("Overview");
+
+  const router = useRouter();
+  const [previews, setPreviews] = useState<Preview[]>([]);
+
   const [search, setSearch] = useState("");
   const [user, setUser] = useState<{
     name: string;
@@ -79,10 +101,16 @@ export default function Page() {
   } | null>(null);
   const supabase = createClient();
 
-  const addFiles = (incoming: FileList | null) => {
-    if (!incoming) return;
-    setFiles((prev) => [...prev, ...Array.from(incoming)]);
-  };
+  const MODEL_URL = "/models";
+
+  const [groups, setgroups] = useState<string[][]>([])
+
+  const [collections, setCollections] = useState<Collection[]>([]);
+  const [activeCollection, setActiveCollection] = useState<Collection | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const [newName, setNewName] = useState("");
+  const [creating, setCreating] = useState(false);
+
 
   const fetchUser = async () => {
     try {
@@ -106,9 +134,262 @@ export default function Page() {
     }
   };
 
+  const fetchCollections = async () => {
+    try {
+      const userId = localStorage.getItem("user_id");
+      const { data, error } = await supabase
+        .from("collections")
+        .select("id, name")
+        .eq("user_id", userId)
+        .order("created_at", { ascending: false });
+
+      if (error) return console.log(error);
+      setCollections(data ?? []);
+    } catch (error) {
+      console.log(error);
+    }
+  };
+
+
+
+  const createCollection = async () => {
+    const name = newName.trim();
+    if (!name) return;
+
+    setCreating(true);
+    try {
+      const userId = localStorage.getItem("user_id");
+      if (!userId) return;
+
+      const { data: newCollection, error: insertError } = await supabase
+        .from("collections")
+        .insert({ user_id: userId, name })
+        .select("id, name")
+        .single();
+
+      if (insertError || !newCollection) {
+        console.log(insertError);
+        return;
+      }
+
+      const updatedCollections = [newCollection, ...collections]
+      setCollections(updatedCollections);
+      setActiveCollection(newCollection);
+
+      const { error: updateError } = await supabase
+        .from("users")
+        .update({
+          collections: updatedCollections.map((c) => c.name),
+        })
+        .eq("id", userId);
+
+      if (updateError) console.log(updateError);
+
+      setNewName("");
+      setShowCreate(false);
+    } catch (error) {
+      console.log(error);
+    } finally {
+      setCreating(false);
+    }
+  };
+
+
+
+  const openPicker = () => {
+    if (!activeCollection) {
+      setShowCreate(true);
+      return;
+    }
+    inputRef.current?.click();
+  };
+
   useEffect(() => {
     fetchUser();
+    fetchCollections();
   }, []);
+
+
+
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files) {
+      console.log("no files");
+    }
+
+    const selectedFiles = Array.from(e.target.files ?? []);
+
+    const Previews = selectedFiles.map((file) => ({
+      file,
+      url: URL.createObjectURL(file)
+    }));
+
+    setFiles((prev: any) => [...prev, ...selectedFiles]);
+    setPreviews((prev) => [...prev, ...Previews]);
+  };
+
+  console.log(files);
+  console.log(previews);
+
+
+  const handleImagesUpload = async (images: ImageItem[]) => {
+
+    try {
+
+      console.log("uplaoding...", images)
+      const userId = localStorage.getItem("user_id");
+
+      for (const image of images) {
+        const response = await fetch(image.url);
+        const fileBlob = await response.blob();
+
+        const filePath = `${userId}/${Date.now()}`;
+
+        const { error: uploadError } = await supabase.storage
+          .from('user-images')
+          .upload(filePath, fileBlob, {
+            contentType: fileBlob.type || 'image/jpeg',
+          });
+
+        if (uploadError) {
+          console.error(`Failed to upload ${image.name}:`, uploadError.message);
+          continue;
+        }
+
+        const { data: urlData } = supabase.storage
+          .from('user-images')
+          .getPublicUrl(filePath);
+
+        const { error: dbError } = await supabase
+          .from('Images')
+          .insert({
+            userId: userId,
+            collection_id: activeCollection?.id,
+            file_name: image.name,
+            url: urlData.publicUrl,
+            embedding: Array.from(image.descriptor),
+          });
+
+        if (dbError) {
+          console.error(`DB insert failed for ${image.name}:`, dbError.message);
+        }
+
+      }
+
+    } catch (error) {
+      console.log(error)
+    }
+
+  }
+
+
+
+  const handleSubmit = async () => {
+
+    try {
+      if (!activeCollection) {
+        setShowCreate(true);
+        return;
+      }
+
+      const used = new Set<number>();
+
+      const threshold = 0.5;
+
+      const newgroup: string[][] = []
+
+      if (files.length === 0) return;
+
+      console.log(files);
+
+      await faceapi.tf.setBackend("cpu");
+      await faceapi.tf.ready();
+
+      await Promise.all([
+        faceapi.nets.tinyFaceDetector.loadFromUri(MODEL_URL),
+        faceapi.nets.faceLandmark68Net.loadFromUri(MODEL_URL),
+        faceapi.nets.faceRecognitionNet.loadFromUri(MODEL_URL)
+      ]);
+
+      console.log("loaded");
+
+      const extractFaces = await Promise.all(
+        previews.map(async (item) => {
+          const img = await faceapi.bufferToImage(item.file);
+
+          const detection = await faceapi
+            .detectSingleFace(
+              img,
+              new faceapi.TinyFaceDetectorOptions()
+            )
+            .withFaceLandmarks()
+            .withFaceDescriptor();
+
+          return {
+            name: item.file.name,
+            descriptor: detection ? detection.descriptor : null,
+            url: item.url
+          };
+        })
+      );
+
+      console.log(extractFaces);
+
+      const imagesWithFaces = extractFaces.filter((img): img is ImageItem => img.descriptor !== null);
+
+      console.log("imagesWithFaces", imagesWithFaces);
+
+      await handleImagesUpload(imagesWithFaces)
+
+      for (let i = 0; i < imagesWithFaces.length; i++) {
+
+        if (used.has(i)) continue
+
+        const group = [imagesWithFaces[i].url]
+
+        used.add(i)
+
+        for (let j = i + 1; j < imagesWithFaces.length; j++) {
+
+          if (used.has(j)) continue;
+
+          const distance = faceapi.euclideanDistance(
+            imagesWithFaces[i].descriptor!,
+            imagesWithFaces[j].descriptor!
+          );
+
+          if (distance < threshold) {
+            group.push(imagesWithFaces[j].url)
+            used.add(j)
+          }
+
+          console.log({
+            image1: imagesWithFaces[i].url,
+            image2: imagesWithFaces[j].url,
+            distance,
+            isMatch: distance < threshold
+          });
+        }
+
+        newgroup.push(group);
+      }
+
+      setgroups(newgroup)
+      sessionStorage.setItem("imageGroups", JSON.stringify(newgroup));
+      sessionStorage.setItem("activeCollectionId", activeCollection.id); // NEW
+      router.push("/graph");
+
+    } catch (error) {
+
+      console.log(error);
+
+    }
+  };
+
+
+  console.log(groups)
+
+
+
 
   return (
     <main className="min-h-screen bg-[#090A0C] text-[#EAE9E4] selection:bg-[#C7B58A]/30">
@@ -166,8 +447,8 @@ export default function Page() {
                   key={item.label}
                   onClick={() => setActiveNav(item.label)}
                   className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[12px] transition-all ${active
-                      ? "border border-[#C7B58A]/10 bg-[#C7B58A]/[0.09] text-[#E2D2AF]"
-                      : "border border-transparent text-[#85878A] hover:bg-white/[0.035] hover:text-white"
+                    ? "border border-[#C7B58A]/10 bg-[#C7B58A]/[0.09] text-[#E2D2AF]"
+                    : "border border-transparent text-[#85878A] hover:bg-white/[0.035] hover:text-white"
                     }`}
                 >
                   <Icon size={16} strokeWidth={1.7} />
@@ -181,6 +462,40 @@ export default function Page() {
               );
             })}
           </nav>
+
+          {/* NEW: collections list */}
+          <div className="mt-6">
+            <div className="mb-3 flex items-center justify-between px-2 text-[9px] font-semibold uppercase tracking-[2px] text-[#666A70]">
+              COLLECTIONS
+              <button
+                onClick={() => setShowCreate(true)}
+                className="text-[#C7B58A] hover:text-white"
+                title="New collection"
+              >
+                <FolderPlus size={13} />
+              </button>
+            </div>
+            <div className="max-h-48 space-y-1 overflow-y-auto">
+              {collections.length === 0 && (
+                <p className="px-3 text-[10px] text-[#666A70]">
+                  No collections yet
+                </p>
+              )}
+              {collections.map((c) => (
+                <button
+                  key={c.id}
+                  onClick={() => setActiveCollection(c)}
+                  className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[11px] transition ${activeCollection?.id === c.id
+                    ? "bg-[#C7B58A]/[0.09] text-[#E2D2AF]"
+                    : "text-[#85878A] hover:bg-white/[0.035] hover:text-white"
+                    }`}
+                >
+                  <Folder size={13} />
+                  <span className="truncate">{c.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
 
           <div className="mt-auto">
             <div className="mb-5 rounded-xl border border-[#C7B58A]/10 bg-gradient-to-br from-[#C7B58A]/[0.09] to-transparent p-4">
@@ -278,7 +593,7 @@ export default function Page() {
               </div>
 
               <button
-                onClick={() => inputRef.current?.click()}
+                onClick={openPicker}
                 className="flex h-10 items-center gap-2 rounded-lg bg-[#D6C29B] px-4 text-[11px] font-semibold text-[#171610] shadow-[0_4px_25px_rgba(199,181,138,0.12)] transition hover:bg-[#E6D6B4]"
               >
                 <Plus size={15} /> Add knowledge
@@ -303,7 +618,7 @@ export default function Page() {
                 },
                 {
                   label: "Collections",
-                  value: "0",
+                  value: collections.length.toString(),
                   detail: "Organize your knowledge",
                   icon: Folder,
                   color: "#A8B69B",
@@ -467,38 +782,46 @@ export default function Page() {
                       onDrop={(e) => {
                         e.preventDefault();
                         setDragging(false);
-                        addFiles(e.dataTransfer.files);
                       }}
-                      onClick={() => inputRef.current?.click()}
+                      onClick={openPicker}
                       className={`group w-full max-w-[420px] cursor-pointer rounded-2xl border px-7 py-8 text-center backdrop-blur-2xl transition-all duration-300 ${dragging
-                          ? "scale-[1.02] border-[#D6C29B]/60 bg-[#C7B58A]/[0.12]"
-                          : "border-[#C7B58A]/20 bg-[#111214]/90 shadow-[0_20px_90px_rgba(0,0,0,0.5)] hover:-translate-y-1 hover:border-[#C7B58A]/40 hover:bg-[#151619]/95"
+                        ? "scale-[1.02] border-[#D6C29B]/60 bg-[#C7B58A]/[0.12]"
+                        : "border-[#C7B58A]/20 bg-[#111214]/90 shadow-[0_20px_90px_rgba(0,0,0,0.5)] hover:-translate-y-1 hover:border-[#C7B58A]/40 hover:bg-[#151619]/95"
                         }`}
                     >
                       <div className="relative mx-auto mb-5 flex h-[58px] w-[58px] items-center justify-center rounded-[18px] border border-[#C7B58A]/25 bg-[#C7B58A]/[0.09] text-[#D6C29B] transition duration-300 group-hover:scale-105 group-hover:shadow-[0_0_35px_rgba(199,181,138,0.12)]">
-                        <Upload size={23} strokeWidth={1.5} />
+                        {activeCollection ? (
+                          <Upload size={23} strokeWidth={1.5} />
+                        ) : (
+                          <FolderPlus size={23} strokeWidth={1.5} />
+                        )}
                       </div>
 
                       <div className="text-[18px] font-medium tracking-[-0.6px]">
                         {dragging
                           ? "Drop your files"
-                          : "Start building your universe"}
+                          : activeCollection
+                            ? `Add to "${activeCollection.name}"`
+                            : "Create a collection to begin"}
                       </div>
 
                       <p className="mx-auto mt-2 max-w-[300px] text-[11px] leading-6 text-[#85878A]">
-                        Add your documents, research, notes and ideas. Watch
-                        your knowledge come together.
+                        {activeCollection
+                          ? "Add your documents, research, notes and ideas. Watch your knowledge come together."
+                          : "Every upload lives inside a collection. Name one first, then start adding files."}
                       </p>
 
                       <button
                         onClick={(e) => {
                           e.stopPropagation();
-                          inputRef.current?.click();
+                          openPicker();
                         }}
                         className="mt-6 inline-flex h-10 items-center gap-2 rounded-lg bg-[#D6C29B] px-5 text-[11px] font-semibold text-[#171610] transition hover:bg-[#E6D6B4]"
                       >
                         <Plus size={15} />
-                        Upload your first files
+                        {activeCollection
+                          ? "Upload your first files"
+                          : "Create collection"}
                       </button>
 
                       <div className="mt-5 flex flex-wrap justify-center gap-2">
@@ -608,6 +931,7 @@ export default function Page() {
                     <h3 className="text-[12px] font-medium">Selected files</h3>
                     <p className="mt-1 text-[10px] text-[#74777D]">
                       {files.length} files ready to be added
+                      {activeCollection ? ` to "${activeCollection.name}"` : ""}
                     </p>
                   </div>
                   <button
@@ -650,7 +974,7 @@ export default function Page() {
                 </div>
 
                 <button
-                  onClick={() => console.log("Selected files:", files)}
+                  onClick={handleSubmit}
                   className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#D6C29B] text-xs font-semibold text-[#171610] transition hover:bg-[#E6D6B4]"
                 >
                   Continue with {files.length} files
@@ -672,16 +996,58 @@ export default function Page() {
         </section>
       </div>
 
+      {showCreate && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 px-4 backdrop-blur-sm"
+          onClick={() => setShowCreate(false)}
+        >
+          <div
+            className="w-full max-w-[400px] rounded-2xl border border-[#C7B58A]/20 bg-[#111214] p-6"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mb-1 flex items-center gap-2 text-[#C7B58A]">
+              <FolderPlus size={18} />
+              <h3 className="text-[14px] font-medium text-[#EAE9E4]">
+                New collection
+              </h3>
+            </div>
+            <p className="mb-4 text-[11px] text-[#85878A]">
+              Name it, then start uploading into it.
+            </p>
+            <input
+              autoFocus
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && createCollection()}
+              placeholder="e.g. Family photos"
+              className="mb-4 h-10 w-full rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 text-xs outline-none focus:border-[#C7B58A]/40"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                onClick={() => setShowCreate(false)}
+                className="h-9 rounded-lg px-4 text-[11px] text-[#85878A] hover:text-white"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={createCollection}
+                disabled={!newName.trim() || creating}
+                className="h-9 rounded-lg bg-[#D6C29B] px-4 text-[11px] font-semibold text-[#171610] disabled:opacity-50"
+              >
+                {creating ? "Creating..." : "Create & continue"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <input
         ref={inputRef}
         type="file"
         multiple
         accept=".pdf,.doc,.docx,.txt,.md,.png,.jpg,.jpeg,.webp"
         className="hidden"
-        onChange={(e) => {
-          addFiles(e.target.files);
-          e.target.value = "";
-        }}
+        onChange={handleFileChange}
       />
     </main>
   );
