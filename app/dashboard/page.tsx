@@ -76,22 +76,28 @@ interface ImageItem {
   name: string;
   url: string;
   descriptor: Float32Array;
-
 }
-
 
 export default function Page() {
 
-
-
   const inputRef = useRef<HTMLInputElement>(null);
+  const supabase = createClient();
+  const router = useRouter();
+  const MODEL_URL = "/models";
+
   const [files, setFiles] = useState<File[]>([]);
   const [dragging, setDragging] = useState(false);
   const [activeNav, setActiveNav] = useState("Overview");
-
-  const router = useRouter();
   const [previews, setPreviews] = useState<Preview[]>([]);
-
+  const [groups, setgroups] = useState<string[][]>([])
+  const [collections, setCollections] = useState<Collection[]>([]);
+  const [activeCollection, setActiveCollection] = useState<Collection | null>(null);
+  const [showCreate, setShowCreate] = useState(false);
+  const [newName, setNewName] = useState<{ name: string; imageIds: string[] }>({
+    name: "",
+    imageIds: [],
+  });
+  const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState("");
   const [user, setUser] = useState<{
     name: string;
@@ -99,17 +105,6 @@ export default function Page() {
     profilePic: string;
     created_at: string;
   } | null>(null);
-  const supabase = createClient();
-
-  const MODEL_URL = "/models";
-
-  const [groups, setgroups] = useState<string[][]>([])
-
-  const [collections, setCollections] = useState<Collection[]>([]);
-  const [activeCollection, setActiveCollection] = useState<Collection | null>(null);
-  const [showCreate, setShowCreate] = useState(false);
-  const [newName, setNewName] = useState("");
-  const [creating, setCreating] = useState(false);
 
 
   const fetchUser = async () => {
@@ -153,12 +148,16 @@ export default function Page() {
 
 
   const createCollection = async () => {
-    const name = newName.trim();
+
+    const name = newName.name.trim();
+
     if (!name) return;
 
     setCreating(true);
+
     try {
       const userId = localStorage.getItem("user_id");
+
       if (!userId) return;
 
       const { data: newCollection, error: insertError } = await supabase
@@ -173,27 +172,36 @@ export default function Page() {
       }
 
       const updatedCollections = [newCollection, ...collections]
+
       setCollections(updatedCollections);
+
       setActiveCollection(newCollection);
 
       const { error: updateError } = await supabase
-        .from("users")
-        .update({
-          collections: updatedCollections.map((c) => c.name),
-        })
-        .eq("id", userId);
+        .from("users").update({
+          collections: updatedCollections.map((c) => ({
+            'name': c.name,
+            'id': c.id,
+            'imageIds': []
+          }))
+        }).eq("id", userId)
+
 
       if (updateError) console.log(updateError);
 
-      setNewName("");
+      setNewName({ ...newName, name: '', imageIds: [] })
+
       setShowCreate(false);
+
     } catch (error) {
+
       console.log(error);
+
     } finally {
+
       setCreating(false);
     }
   };
-
 
 
   const openPicker = () => {
@@ -231,60 +239,109 @@ export default function Page() {
   console.log(previews);
 
 
+
+
   const handleImagesUpload = async (images: ImageItem[]) => {
-
     try {
-
-      console.log("uplaoding...", images)
       const userId = localStorage.getItem("user_id");
+
+      if (!userId || !activeCollection) return;
+
+      const uploadedIds: string[] = [];
 
       for (const image of images) {
         const response = await fetch(image.url);
         const fileBlob = await response.blob();
 
-        const filePath = `${userId}/${Date.now()}`;
+        const filePath = `${userId}/${crypto.randomUUID()}`;
 
         const { error: uploadError } = await supabase.storage
-          .from('user-images')
+          .from("user-images")
           .upload(filePath, fileBlob, {
-            contentType: fileBlob.type || 'image/jpeg',
+            contentType: fileBlob.type || "image/jpeg"
           });
 
         if (uploadError) {
-          console.error(`Failed to upload ${image.name}:`, uploadError.message);
+          console.error(uploadError);
           continue;
         }
 
         const { data: urlData } = supabase.storage
-          .from('user-images')
+          .from("user-images")
           .getPublicUrl(filePath);
 
-        const { error: dbError } = await supabase
-          .from('Images')
+        const { data: insertedImage, error: dbError } = await supabase
+          .from("Images")
           .insert({
-            userId: userId,
-            collection_id: activeCollection?.id,
+            userId,
+            collection_id: activeCollection.id,
             file_name: image.name,
             url: urlData.publicUrl,
-            embedding: Array.from(image.descriptor),
-          });
+            embedding: Array.from(image.descriptor)
+          })
+          .select("id")
+          .single();
 
         if (dbError) {
-          console.error(`DB insert failed for ${image.name}:`, dbError.message);
+          console.error(dbError);
+          continue;
         }
 
+        if (insertedImage) {
+          uploadedIds.push(insertedImage.id);
+        }
       }
 
-    } catch (error) {
-      console.log(error)
-    }
+      if (uploadedIds.length === 0) return;
 
-  }
+      const { data: userData, error: fetchError } = await supabase
+        .from("users")
+        .select("collections")
+        .eq("id", userId)
+        .single();
+
+      if (fetchError) throw fetchError;
+
+      const currentCollections = userData.collections || [];
+
+      const updatedCollections = currentCollections.map((collection: any) => {
+        if (collection.id === activeCollection.id) {
+          return {
+            ...collection,
+            imageIds: [
+              ...new Set([
+                ...(collection.imageIds || []),
+                ...uploadedIds
+              ])
+            ]
+          };
+        }
+
+        return collection;
+      });
+
+      const { error: updateError } = await supabase
+        .from("users")
+        .update({ collections: updatedCollections })
+        .eq("id", userId);
+
+      if (updateError) throw updateError;
+
+      setNewName(prev => ({
+        ...prev,
+        imageIds: [...prev.imageIds, ...uploadedIds]
+      }));
+
+    } catch (error) {
+      console.error("Image upload failed:", error);
+    }
+  };
+
+
 
 
 
   const handleSubmit = async () => {
-
     try {
       if (!activeCollection) {
         setShowCreate(true);
@@ -375,7 +432,7 @@ export default function Page() {
 
       setgroups(newgroup)
       sessionStorage.setItem("imageGroups", JSON.stringify(newgroup));
-      sessionStorage.setItem("activeCollectionId", activeCollection.id); // NEW
+      sessionStorage.setItem("activeCollectionId", activeCollection.id);
       router.push("/graph");
 
     } catch (error) {
@@ -463,7 +520,6 @@ export default function Page() {
             })}
           </nav>
 
-          {/* NEW: collections list */}
           <div className="mt-6">
             <div className="mb-3 flex items-center justify-between px-2 text-[9px] font-semibold uppercase tracking-[2px] text-[#666A70]">
               COLLECTIONS
@@ -1016,8 +1072,13 @@ export default function Page() {
             </p>
             <input
               autoFocus
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
+              value={newName.name}
+              onChange={(e) =>
+                setNewName((prev) => ({
+                  ...prev,
+                  name: e.target.value,
+                }))
+              }
               onKeyDown={(e) => e.key === "Enter" && createCollection()}
               placeholder="e.g. Family photos"
               className="mb-4 h-10 w-full rounded-lg border border-white/[0.08] bg-white/[0.03] px-3 text-xs outline-none focus:border-[#C7B58A]/40"
@@ -1031,7 +1092,7 @@ export default function Page() {
               </button>
               <button
                 onClick={createCollection}
-                disabled={!newName.trim() || creating}
+                disabled={!newName.name.trim() || creating}
                 className="h-9 rounded-lg bg-[#D6C29B] px-4 text-[11px] font-semibold text-[#171610] disabled:opacity-50"
               >
                 {creating ? "Creating..." : "Create & continue"}
