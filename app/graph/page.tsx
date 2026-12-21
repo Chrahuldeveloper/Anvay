@@ -1,592 +1,815 @@
 
-'use client';
+"use client";
 
-import  { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import dynamic from 'next/dynamic';
-import * as THREE from 'three';
-import { Orbit, Sparkles } from 'lucide-react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import dynamic from "next/dynamic";
+import * as THREE from "three";
+import { createClient } from "@/utils/supabase/client";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Image as ImageIcon,
+  Loader2,
+  Maximize2,
+  Search,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import { useRouter } from "next/navigation";
 
 const ForceGraph3D = dynamic(
-  () => import('react-force-graph-3d'),
+  () => import("react-force-graph-3d"),
   { ssr: false }
 );
 
+type Asset = {
+  id: string;
+  file_name: string;
+  url: string;
+  collection_id: string;
+  embedding: unknown;
+};
+
 type GraphNode = {
   id: string;
-  url: string;
-  group: number;
   name: string;
+  url: string;
+  embedding: number[] | null;
+  group: number;
   x?: number;
   y?: number;
   z?: number;
 };
 
 type GraphLink = {
-  source: string;
-  target: string;
-  group: number;
+  source: string | GraphNode;
+  target: string | GraphNode;
+  distance: number;
 };
 
-const COLORS = [
-  '#A78BFA',
-  '#67E8F9',
-  '#F0ABFC',
-  '#818CF8',
-  '#6EE7B7',
-  '#FBBF24',
-  '#FB7185',
-  '#38BDF8',
-];
+type GraphData = {
+  nodes: GraphNode[];
+  links: GraphLink[];
+};
 
-export default function Page() {
+const FACE_THRESHOLD = 0.5;
+const MAX_CONNECTIONS_PER_NODE = 3;
+
+const GOLD = "#D6C29B";
+
+// Convert the embedding returned by Supabase into a number array.
+// Supports JSON arrays and pgvector-style strings.
+function parseEmbedding(value: unknown): number[] | null {
+  try {
+    let parsed = value;
+
+    if (typeof parsed === "string") {
+      parsed = JSON.parse(parsed);
+    }
+
+    if (Array.isArray(parsed)) {
+      const numbers = parsed.map(Number);
+
+      if (
+        numbers.length > 0 &&
+        numbers.every(Number.isFinite)
+      ) {
+        return numbers;
+      }
+    }
+
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function faceDistance(a: number[], b: number[]) {
+  if (a.length !== b.length || a.length === 0) {
+    return Infinity;
+  }
+
+  let sum = 0;
+
+  for (let i = 0; i < a.length; i++) {
+    const difference = a[i] - b[i];
+    sum += difference * difference;
+  }
+
+  return Math.sqrt(sum);
+}
+
+// Build face-match connections using the embeddings already saved
+// in your Images table.
+function buildGraph(assets: Asset[]): GraphData {
+  const nodes: GraphNode[] = assets.map((asset) => ({
+    id: asset.id,
+    name: asset.file_name,
+    url: asset.url,
+    embedding: parseEmbedding(asset.embedding),
+    group: -1,
+  }));
+
+  const parent = nodes.map((_, index) => index);
+
+  const find = (index: number): number => {
+    if (parent[index] !== index) {
+      parent[index] = find(parent[index]);
+    }
+
+    return parent[index];
+  };
+
+  const union = (a: number, b: number) => {
+    const rootA = find(a);
+    const rootB = find(b);
+
+    if (rootA !== rootB) {
+      parent[rootB] = rootA;
+    }
+  };
+
+  const matches: {
+    a: number;
+    b: number;
+    distance: number;
+  }[] = [];
+
+  for (let i = 0; i < nodes.length; i++) {
+    const first = nodes[i];
+
+    if (!first.embedding) continue;
+
+    for (let j = i + 1; j < nodes.length; j++) {
+      const second = nodes[j];
+
+      if (!second.embedding) continue;
+
+      const distance = faceDistance(
+        first.embedding,
+        second.embedding
+      );
+
+      if (distance < FACE_THRESHOLD) {
+        matches.push({ a: i, b: j, distance });
+        union(i, j);
+      }
+    }
+  }
+
+  // Assign a cluster ID to each node.
+  const clusterIds = new Map<number, number>();
+  let nextCluster = 0;
+
+  nodes.forEach((node, index) => {
+    const root = find(index);
+
+    if (!clusterIds.has(root)) {
+      clusterIds.set(root, nextCluster++);
+    }
+
+    node.group = clusterIds.get(root)!;
+  });
+
+  // Keep only the strongest nearby connections to avoid
+  // overcrowding the graph.
+  const candidates = new Map<
+    number,
+    { index: number; distance: number }[]
+  >();
+
+  matches.forEach(({ a, b, distance }) => {
+    if (!candidates.has(a)) candidates.set(a, []);
+    if (!candidates.has(b)) candidates.set(b, []);
+
+    candidates.get(a)!.push({ index: b, distance });
+    candidates.get(b)!.push({ index: a, distance });
+  });
+
+  const selectedEdges = new Map<string, GraphLink>();
+
+  candidates.forEach((neighbors, sourceIndex) => {
+    neighbors
+      .sort((a, b) => a.distance - b.distance)
+      .slice(0, MAX_CONNECTIONS_PER_NODE)
+      .forEach(({ index, distance }) => {
+        const first = Math.min(sourceIndex, index);
+        const second = Math.max(sourceIndex, index);
+        const key = `${first}-${second}`;
+
+        selectedEdges.set(key, {
+          source: nodes[first].id,
+          target: nodes[second].id,
+          distance,
+        });
+      });
+  });
+
+  return {
+    nodes,
+    links: Array.from(selectedEdges.values()),
+  };
+}
+
+// Make circular photo textures for the graph nodes.
+const textureCache = new Map<string, THREE.Texture>();
+
+function createPhotoTexture(url: string): THREE.Texture {
+  const cached = textureCache.get(url);
+
+  if (cached) return cached;
+
+  const loader = new THREE.TextureLoader();
+  loader.setCrossOrigin("anonymous");
+
+  const canvas = document.createElement("canvas");
+  canvas.width = 256;
+  canvas.height = 256;
+
+  const context = canvas.getContext("2d");
+
+  if (!context) {
+    return new THREE.Texture();
+  }
+
+  context.fillStyle = "#171717";
+  context.fillRect(0, 0, 256, 256);
+
+  const canvasTexture = new THREE.CanvasTexture(canvas);
+  canvasTexture.colorSpace = THREE.SRGBColorSpace;
+
+  textureCache.set(url, canvasTexture);
+
+  loader.load(
+    url,
+    (texture) => {
+      const image = texture.image as HTMLImageElement;
+
+      const size = Math.min(image.width, image.height);
+      const sx = (image.width - size) / 2;
+      const sy = (image.height - size) / 2;
+
+      context.clearRect(0, 0, 256, 256);
+
+      context.save();
+      context.beginPath();
+      context.arc(128, 128, 124, 0, Math.PI * 2);
+      context.clip();
+
+      context.drawImage(
+        image,
+        sx,
+        sy,
+        size,
+        size,
+        0,
+        0,
+        256,
+        256
+      );
+
+      context.restore();
+
+      canvasTexture.needsUpdate = true;
+      texture.dispose();
+    },
+    undefined,
+    (error) => {
+      console.error("Could not load graph image:", url, error);
+    }
+  );
+
+  return canvasTexture;
+}
+
+function createImageNode(node: GraphNode) {
+  const group = new THREE.Group();
+
+  const texture = createPhotoTexture(node.url);
+
+  // Main image
+  const imageMaterial = new THREE.SpriteMaterial({
+    map: texture,
+    transparent: true,
+    depthWrite: false,
+  });
+
+  const imageSprite = new THREE.Sprite(imageMaterial);
+  imageSprite.scale.set(11, 11, 1);
+  group.add(imageSprite);
+
+  // Golden outline
+  const ringGeometry = new THREE.RingGeometry(5.7, 6.05, 64);
+
+  const ringMaterial = new THREE.MeshBasicMaterial({
+    color: GOLD,
+    transparent: true,
+    opacity: 0.85,
+    side: THREE.DoubleSide,
+  });
+
+  const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+  ring.position.z = 0.05;
+  group.add(ring);
+
+  // Subtle outer glow
+  const glowMaterial = new THREE.SpriteMaterial({
+    map: texture,
+    color: GOLD,
+    transparent: true,
+    opacity: 0.12,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+
+  const glow = new THREE.Sprite(glowMaterial);
+  glow.scale.set(16, 16, 1);
+  glow.position.z = -0.1;
+  group.add(glow);
+
+  return group;
+}
+
+function getLinkId(value: string | GraphNode): string {
+  return typeof value === "object" ? value.id : value;
+}
+
+export default function GraphPage() {
+  const supabase = useMemo(() => createClient(), []);
+  const router = useRouter();
+
   const graphRef = useRef<any>(null);
 
-  const spriteCache = useRef(new Map<string, THREE.Group>());
-  const textureCache = useRef(new Map<string, THREE.Texture>());
-
-  const [imageGroups, setImageGroups] = useState<string[][]>([]);
+  const [assets, setAssets] = useState<Asset[]>([]);
+  const [collectionName, setCollectionName] = useState("");
   const [loading, setLoading] = useState(true);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [dimensions, setDimensions] = useState({ width: 1200, height: 800 });
+  const [error, setError] = useState("");
+  const [selectedNode, setSelectedNode] = useState<GraphNode | null>(null);
+  const [search, setSearch] = useState("");
+  const [showLabels, setShowLabels] = useState(false);
 
+  // Fetch actual images from Supabase.
   useEffect(() => {
-    try {
-      const stored = sessionStorage.getItem('imageGroups');
+    let cancelled = false;
 
-      if (stored) {
-        const parsed = JSON.parse(stored);
+    const fetchImages = async () => {
+      try {
+        setLoading(true);
+        setError("");
 
-        if (Array.isArray(parsed)) {
-          setImageGroups(parsed.filter(Array.isArray));
-        }
-      }
-    } catch (error) {
-      console.error('Unable to load image groups:', error);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    const update = () => {
-      setDimensions({
-        width: window.innerWidth,
-        height: window.innerHeight,
-      });
-    };
-
-    update();
-    window.addEventListener('resize', update);
-
-    return () => window.removeEventListener('resize', update);
-  }, []);
-
-  const graphData = useMemo(() => {
-    const nodeMap = new Map<string, GraphNode>();
-    const links: GraphLink[] = [];
-    const linkKeys = new Set<string>();
-
-    imageGroups.forEach((group, groupIndex) => {
-      const unique = [...new Set(group)];
-
-      unique.forEach((url) => {
-        if (!nodeMap.has(url)) {
-          nodeMap.set(url, {
-            id: url,
-            url,
-            group: groupIndex,
-            name: `Memory ${nodeMap.size + 1}`,
-          });
-        }
-      });
-
-      for (let i = 0; i < unique.length; i++) {
-        for (let j = i + 1; j < unique.length; j++) {
-          const key = [unique[i], unique[j]].sort().join('|||');
-
-          if (linkKeys.has(key)) continue;
-
-          linkKeys.add(key);
-
-          links.push({
-            source: unique[i],
-            target: unique[j],
-            group: groupIndex,
-          });
-        }
-      }
-    });
-
-    return {
-      nodes: Array.from(nodeMap.values()),
-      links,
-    };
-  }, [imageGroups]);
-
-  const totalImages = graphData.nodes.length;
-  const totalGroups = imageGroups.length;
-
-  const createImageNode = useCallback((node: GraphNode) => {
-    const cached = spriteCache.current.get(node.id);
-
-    if (cached) return cached;
-
-    const color = COLORS[node.group % COLORS.length];
-
-    const group = new THREE.Group();
-
-    const ringGeometry = new THREE.RingGeometry(8.5, 9.2, 64);
-
-    const ringMaterial = new THREE.MeshBasicMaterial({
-      color,
-      transparent: true,
-      opacity: 0.9,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-
-    const ring = new THREE.Mesh(ringGeometry, ringMaterial);
-    group.add(ring);
-
-    const glowMaterial = new THREE.SpriteMaterial({
-      color,
-      transparent: true,
-      opacity: 0.17,
-      depthWrite: false,
-      blending: THREE.AdditiveBlending,
-    });
-
-    const glow = new THREE.Sprite(glowMaterial);
-    glow.scale.set(25, 25, 1);
-    group.add(glow);
-
-    const imageMaterial = new THREE.SpriteMaterial({
-      color: '#ffffff',
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    });
-
-    const image = new THREE.Sprite(imageMaterial);
-    image.scale.set(15, 15, 1);
-    group.add(image);
-
-    spriteCache.current.set(node.id, group);
-
-    const loader = new THREE.TextureLoader();
-
-    loader.load(
-      node.url,
-      (texture) => {
-        texture.colorSpace = THREE.SRGBColorSpace;
-        texture.minFilter = THREE.LinearFilter;
-        texture.magFilter = THREE.LinearFilter;
-
-        textureCache.current.set(node.id, texture);
-
-        imageMaterial.map = texture;
-        imageMaterial.opacity = 1;
-        imageMaterial.needsUpdate = true;
-
-        const aspect = texture.image.width / texture.image.height;
-        const maxSize = 15;
-
-        image.scale.set(
-          aspect >= 1 ? maxSize : maxSize * aspect,
-          aspect >= 1 ? maxSize / aspect : maxSize,
-          1
+        const userId = localStorage.getItem("user_id");
+        const collectionId = sessionStorage.getItem(
+          "activeCollectionId"
         );
-      },
-      undefined,
-      () => {
-        imageMaterial.color.set(color);
-        imageMaterial.opacity = 0.65;
+
+        if (!userId) {
+          throw new Error("User session not found. Please sign in again.");
+        }
+
+        if (!collectionId) {
+          throw new Error(
+            "No collection selected. Go back and select a collection."
+          );
+        }
+
+        // Fetch collection name.
+        const { data: collection, error: collectionError } =
+          await supabase
+            .from("collections")
+            .select("name")
+            .eq("id", collectionId)
+            .eq("user_id", userId)
+            .maybeSingle();
+
+        if (collectionError) throw collectionError;
+
+        // Fetch uploaded images and their face embeddings.
+        const { data, error: imageError } = await supabase
+          .from("Images")
+          .select("id, file_name, url, collection_id, embedding")
+          .eq("collection_id", collectionId)
+          .eq("userId", userId);
+
+        if (imageError) throw imageError;
+
+        if (cancelled) return;
+
+        setCollectionName(collection?.name || "Your collection");
+        setAssets((data || []) as Asset[]);
+      } catch (err) {
+        console.error("Graph loading failed:", err);
+
+        if (!cancelled) {
+          setError(
+            err instanceof Error
+              ? err.message
+              : "Something went wrong loading your images."
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setLoading(false);
+        }
       }
+    };
+
+    fetchImages();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [supabase]);
+
+  const graphData = useMemo(
+    () => buildGraph(Array.isArray(assets) ? assets : []),
+    [assets]
+  );
+
+  const filteredGraph = useMemo(() => {
+    const query = search.trim().toLowerCase();
+
+    if (!query) return graphData;
+
+    const nodes = graphData.nodes.filter((node) =>
+      node.name.toLowerCase().includes(query)
     );
 
-    return group;
-  }, []);
+    const visibleIds = new Set(nodes.map((node) => node.id));
 
-  const handleNodeClick = useCallback((node: GraphNode) => {
-    setSelected(node.id);
+    const links = graphData.links.filter(
+      (link) =>
+        visibleIds.has(getLinkId(link.source)) &&
+        visibleIds.has(getLinkId(link.target))
+    );
+
+    return { nodes, links };
+  }, [graphData, search]);
+
+  const handleNodeClick = useCallback((node: object) => {
+    const selected = node as GraphNode;
+
+    setSelectedNode(selected);
 
     graphRef.current?.cameraPosition(
       {
-        x: node.x || 0,
-        y: node.y || 0,
-        z: (node.z || 0) + 75,
+        x: (selected.x || 0) + 20,
+        y: (selected.y || 0) + 20,
+        z: (selected.z || 0) + 75,
       },
-      node,
-      1100
+      selected,
+      1000
     );
   }, []);
 
-  const resetView = useCallback(() => {
-    setSelected(null);
-    graphRef.current?.zoomToFit(1200, 120);
+  const resetCamera = () => {
+    setSelectedNode(null);
+    graphRef.current?.zoomToFit(1000, 100);
+  };
+
+  const zoomIn = () => {
+    graphRef.current?.cameraPosition(
+      undefined,
+      undefined,
+      500
+    );
+  };
+
+  const nodeObject = useCallback((node: object) => {
+    return createImageNode(node as GraphNode);
   }, []);
 
-  useEffect(() => {
-    if (!totalImages) return;
+  const openImage = () => {
+    if (!selectedNode?.url) return;
 
-    const timer = setTimeout(() => {
-      const graph = graphRef.current;
-      if (!graph) return;
+    window.open(
+      selectedNode.url,
+      "_blank",
+      "noopener,noreferrer"
+    );
+  };
 
-      graph.d3Force('charge')?.strength(-260);
-      graph.d3Force('link')?.distance(65).strength(0.45);
-      graph.d3Force('center')?.strength(0.035);
-
-      graph.cameraPosition(
-        { x: 0, y: 0, z: 360 },
-        undefined,
-        0
-      );
-
-      graph.zoomToFit(1300, 100);
-    }, 800);
-
-    return () => clearTimeout(timer);
-  }, [totalImages]);
-
-  useEffect(() => {
-    if (!totalImages) return;
-
-    let timer: ReturnType<typeof setTimeout>;
-
-    timer = setTimeout(() => {
-      const scene = graphRef.current?.scene();
-      if (!scene) return;
-
-      const count = 1800;
-      const positions = new Float32Array(count * 3);
-      const sizes = new Float32Array(count);
-
-      for (let i = 0; i < count; i++) {
-        positions[i * 3] = (Math.random() - 0.5) * 1800;
-        positions[i * 3 + 1] = (Math.random() - 0.5) * 1800;
-        positions[i * 3 + 2] = (Math.random() - 0.5) * 1800;
-
-        sizes[i] = Math.random() * 1.5 + 0.3;
-      }
-
-      const geometry = new THREE.BufferGeometry();
-
-      geometry.setAttribute(
-        'position',
-        new THREE.BufferAttribute(positions, 3)
-      );
-
-      geometry.setAttribute(
-        'size',
-        new THREE.BufferAttribute(sizes, 1)
-      );
-
-      const material = new THREE.PointsMaterial({
-        color: '#B9B5FF',
-        size: 1.15,
-        transparent: true,
-        opacity: 0.65,
-        sizeAttenuation: true,
-        depthWrite: false,
-      });
-
-      const stars = new THREE.Points(geometry, material);
-      stars.name = 'anvay-starfield';
-
-      scene.add(stars);
-    }, 1000);
-
-    return () => {
-      clearTimeout(timer);
-
-      const scene = graphRef.current?.scene();
-      const stars = scene?.getObjectByName('anvay-starfield');
-
-      if (stars) {
-        scene.remove(stars);
-
-        if (stars instanceof THREE.Points) {
-          stars.geometry.dispose();
-
-          if (Array.isArray(stars.material)) {
-            stars.material.forEach((material) => material.dispose());
-          } else {
-            stars.material.dispose();
-          }
-        }
-      }
-    };
-  }, [totalImages]);
-
-  useEffect(() => {
-    return () => {
-      textureCache.current.forEach((texture) => texture.dispose());
-
-      spriteCache.current.forEach((group) => {
-        group.traverse((object) => {
-          if (object instanceof THREE.Mesh) {
-            object.geometry.dispose();
-            if (Array.isArray(object.material)) {
-              object.material.forEach((material) => material.dispose());
-            } else {
-              object.material.dispose();
-            }
-          }
-
-          if (object instanceof THREE.Sprite) {
-            object.material.dispose();
-          }
-        });
-      });
-
-      textureCache.current.clear();
-      spriteCache.current.clear();
-    };
-  }, []);
+  const matchedCount = graphData.nodes.filter(
+    (node) =>
+      graphData.nodes.some(
+        (other) =>
+          other.id !== node.id &&
+          other.group === node.group
+      )
+  ).length;
 
   return (
-    <main className="relative h-screen w-screen overflow-hidden bg-[#030308] text-white">
-
-      <div className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
-
-        <div className="absolute left-[15%] top-[10%] h-[600px] w-[600px] rounded-full bg-violet-700/[0.10] blur-[180px]" />
-
-        <div className="absolute bottom-[-15%] right-[5%] h-[650px] w-[650px] rounded-full bg-blue-700/[0.10] blur-[190px]" />
-
-        <div className="absolute left-[45%] top-[50%] h-[500px] w-[500px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-fuchsia-700/[0.045] blur-[160px]" />
+    <main className="relative h-screen w-full overflow-hidden bg-[#07080B] text-[#EAE9E4]">
+      {/* Atmosphere */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        <div className="absolute left-[35%] top-[20%] h-[600px] w-[600px] rounded-full bg-[#B69A63]/[0.055] blur-[160px]" />
+        <div className="absolute bottom-[-200px] right-[-100px] h-[500px] w-[500px] rounded-full bg-[#667A9A]/[0.045] blur-[150px]" />
 
         <div
-          className="absolute inset-0 opacity-[0.16]"
+          className="absolute inset-0 opacity-[0.09]"
           style={{
             backgroundImage:
-              'radial-gradient(rgba(180,170,255,0.55) 0.65px, transparent 0.65px)',
-            backgroundSize: '34px 34px',
+              "radial-gradient(circle, #A8A08E 1px, transparent 1px)",
+            backgroundSize: "34px 34px",
           }}
         />
-
-        <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_center,transparent_25%,#030308_100%)]" />
-
-        <div className="absolute inset-0 bg-gradient-to-b from-black/40 via-transparent to-black/40" />
       </div>
 
-      {/* 3D force universe */}
-      {!loading && totalImages > 0 && (
-        <div className="absolute inset-0 z-10">
+      {/* Header */}
+      <header className="absolute left-0 right-0 top-0 z-30 flex h-[76px] items-center justify-between border-b border-white/[0.06] bg-[#08090D]/70 px-5 backdrop-blur-2xl md:px-8">
+        <div className="flex items-center gap-4">
+          <button
+            onClick={() => router.back()}
+            className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/[0.08] bg-white/[0.035] text-white/55 transition hover:bg-white/10 hover:text-white"
+            title="Go back"
+          >
+            <ArrowLeft size={16} />
+          </button>
+
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-[16px] font-semibold tracking-[-0.7px]">
+                anvay<span className="text-[#D6C29B]">.</span>
+              </span>
+              <span className="text-white/20">/</span>
+              <span className="text-[11px] text-[#C7B58A]">
+                Knowledge Graph
+              </span>
+            </div>
+            <p className="mt-1 max-w-[220px] truncate text-[9px] tracking-[0.12em] text-white/35">
+              {collectionName || "YOUR KNOWLEDGE UNIVERSE"}
+            </p>
+          </div>
+        </div>
+
+        <div className="mx-5 hidden w-full max-w-[320px] items-center gap-3 rounded-xl border border-white/[0.08] bg-white/[0.035] px-3.5 py-2.5 md:flex">
+          <Search size={14} className="text-white/35" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Find an image..."
+            className="w-full bg-transparent text-[11px] outline-none placeholder:text-white/30"
+          />
+          {search && (
+            <button onClick={() => setSearch("")}>
+              <X size={13} className="text-white/40" />
+            </button>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => setShowLabels((value) => !value)}
+            className="hidden rounded-lg border border-white/[0.08] bg-white/[0.035] px-3 py-2 text-[10px] text-white/55 transition hover:bg-white/10 sm:block"
+          >
+            {showLabels ? "Hide labels" : "Show labels"}
+          </button>
+
+          <button
+            onClick={resetCamera}
+            className="flex h-9 items-center gap-2 rounded-lg border border-[#C7B58A]/20 bg-[#C7B58A]/[0.07] px-3 text-[10px] text-[#D6C29B] transition hover:bg-[#C7B58A]/[0.14]"
+          >
+            <Maximize2 size={13} />
+            <span className="hidden sm:inline">Recenter</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Mobile search */}
+      <div className="absolute left-5 right-5 top-[90px] z-20 md:hidden">
+        <div className="flex items-center gap-3 rounded-xl border border-white/[0.08] bg-[#101116]/90 px-3.5 py-3 backdrop-blur-xl">
+          <Search size={14} className="text-white/35" />
+          <input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Find an image..."
+            className="w-full bg-transparent text-[11px] outline-none placeholder:text-white/30"
+          />
+        </div>
+      </div>
+
+      {/* Graph */}
+      <section className="absolute inset-0 z-10">
+        {loading ? (
+          <div className="flex h-full flex-col items-center justify-center gap-4">
+            <Loader2
+              size={28}
+              className="animate-spin text-[#D6C29B]"
+            />
+            <p className="text-[11px] tracking-[0.18em] text-white/40">
+              BUILDING YOUR KNOWLEDGE UNIVERSE
+            </p>
+          </div>
+        ) : error ? (
+          <div className="flex h-full items-center justify-center px-6">
+            <div className="max-w-md rounded-2xl border border-white/[0.08] bg-[#111214]/90 p-8 text-center backdrop-blur-xl">
+              <ImageIcon
+                size={30}
+                className="mx-auto mb-4 text-[#C7B58A]"
+              />
+              <h2 className="text-lg font-medium">
+                Couldn't load your graph
+              </h2>
+              <p className="mt-3 text-xs leading-6 text-white/45">
+                {error}
+              </p>
+              <button
+                onClick={() => router.back()}
+                className="mt-6 rounded-lg bg-[#D6C29B] px-5 py-2.5 text-xs font-semibold text-[#171610]"
+              >
+                Go back
+              </button>
+            </div>
+          </div>
+        ) : filteredGraph.nodes.length === 0 ? (
+          <div className="flex h-full items-center justify-center px-6">
+            <div className="text-center">
+              <div className="mx-auto mb-5 flex h-20 w-20 items-center justify-center rounded-3xl border border-[#C7B58A]/20 bg-[#C7B58A]/[0.06]">
+                <ImageIcon
+                  size={30}
+                  strokeWidth={1.2}
+                  className="text-[#D6C29B]"
+                />
+              </div>
+              <h2 className="text-xl font-medium">
+                {search ? "No matching images" : "Your universe is waiting"}
+              </h2>
+              <p className="mt-2 text-xs text-white/40">
+                {search
+                  ? "Try a different search term."
+                  : "Upload images to this collection to see them appear here."}
+              </p>
+              {search && (
+                <button
+                  onClick={() => setSearch("")}
+                  className="mt-4 text-xs text-[#D6C29B]"
+                >
+                  Clear search
+                </button>
+              )}
+            </div>
+          </div>
+        ) : (
           <ForceGraph3D
             ref={graphRef}
-            graphData={graphData}
-            width={dimensions.width}
-            height={dimensions.height}
+            graphData={filteredGraph}
             backgroundColor="rgba(0,0,0,0)"
-            nodeThreeObject={createImageNode}
+            nodeThreeObject={nodeObject}
             nodeThreeObjectExtend={false}
-            nodeLabel={(node: any) => node.name}
-            nodeColor={(node: any) =>
-              COLORS[node.group % COLORS.length]
-            }
-            nodeRelSize={7}
-            nodeResolution={32}
-            nodeOpacity={1}
-            linkColor={(link: any) =>
-              COLORS[(link.group || 0) % COLORS.length]
-            }
-            linkOpacity={0.30}
-            linkWidth={(link: any) => {
-              const source =
-                typeof link.source === 'object'
-                  ? link.source.id
-                  : link.source;
-
-              const target =
-                typeof link.target === 'object'
-                  ? link.target.id
-                  : link.target;
-
-              return selected &&
-                (source === selected || target === selected)
-                ? 2.2
-                : 0.75;
+            nodeLabel={(node: object) => {
+              const item = node as GraphNode;
+              return showLabels ? item.name : "";
             }}
-            linkDirectionalParticles={3}
-            linkDirectionalParticleWidth={2.2}
-            linkDirectionalParticleSpeed={0.006}
-            linkDirectionalParticleColor={(link: any) =>
-              COLORS[(link.group || 0) % COLORS.length]
-            }
-            linkDirectionalArrowLength={0}
             onNodeClick={handleNodeClick}
-            onBackgroundClick={() => setSelected(null)}
+            linkColor={(link: object) => {
+              const item = link as GraphLink;
+              const distance = item.distance || 0.5;
+              return distance < 0.35
+                ? "rgba(214,194,155,0.65)"
+                : "rgba(166,157,135,0.3)";
+            }}
+            linkWidth={(link: object) => {
+              const item = link as GraphLink;
+              return Math.max(0.5, 1.6 - item.distance);
+            }}
+            linkOpacity={0.7}
+            linkDirectionalParticles={3}
+            linkDirectionalParticleWidth={1.5}
+            linkDirectionalParticleSpeed={0.003}
+            linkDirectionalParticleColor={() => "#D6C29B"}
+            d3AlphaDecay={0.025}
+            d3VelocityDecay={0.22}
+            warmupTicks={80}
+            cooldownTicks={150}
             enableNodeDrag
             enableNavigationControls
             showNavInfo={false}
-            warmupTicks={100}
-            cooldownTicks={Infinity}
-            d3AlphaDecay={0.018}
-            d3VelocityDecay={0.28}
+            onEngineStop={() => {
+              graphRef.current?.zoomToFit(800, 100);
+            }}
           />
-        </div>
-      )}
+        )}
+      </section>
 
-      {loading && (
-        <div className="absolute inset-0 z-50 flex items-center justify-center bg-[#030308]">
-          <div className="text-center">
-            <div className="relative mx-auto flex h-16 w-16 items-center justify-center">
-              <div className="absolute inset-0 animate-ping rounded-full border border-violet-400/20" />
-              <Orbit size={30} className="text-violet-300" />
-            </div>
-
-            <p className="mt-6 text-[10px] uppercase tracking-[0.4em] text-white/40">
-              Mapping your universe
-            </p>
-          </div>
-        </div>
-      )}
-
-      {!loading && totalImages === 0 && (
-        <div className="absolute inset-0 z-20 flex items-center justify-center">
-          <div className="text-center">
-            <Orbit size={36} className="mx-auto text-violet-300" />
-
-            <h1 className="mt-6 text-2xl font-light tracking-tight">
-              Your universe is waiting.
-            </h1>
-
-            <p className="mt-3 text-sm text-white/35">
-              Return to your collection and build your spatial graph.
+      {/* Bottom left statistics */}
+      {!loading && !error && (
+        <div className="pointer-events-none absolute bottom-6 left-5 z-20 md:left-8">
+          <div className="rounded-2xl border border-white/[0.08] bg-[#0B0C11]/80 px-5 py-4 shadow-2xl backdrop-blur-2xl">
+            <p className="text-[9px] tracking-[0.2em] text-white/35">
+              KNOWLEDGE UNIVERSE
             </p>
 
-            <button
-              onClick={() => window.history.back()}
-              className="mt-7 rounded-full border border-white/10 bg-white/[0.06] px-6 py-3 text-xs text-white/70 transition hover:bg-white/10"
-            >
-              Return to collection
-            </button>
-          </div>
-        </div>
-      )}
-
-      {!loading && totalImages > 0 && (
-        <>
-          <header className="pointer-events-none absolute left-0 right-0 top-0 z-30 flex items-center justify-between px-7 py-7 md:px-12">
-
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.12] bg-white/[0.045] shadow-[0_0_35px_rgba(139,92,246,0.12)] backdrop-blur-xl">
-                <Orbit size={19} className="text-violet-300" />
+            <div className="mt-3 flex items-center gap-7">
+              <div>
+                <p className="text-2xl font-light tabular-nums">
+                  {graphData.nodes.length}
+                </p>
+                <p className="mt-1 text-[9px] text-white/35">
+                  IMAGES
+                </p>
               </div>
 
               <div>
-                <h1 className="text-[13px] font-semibold tracking-[0.24em]">
-                  ANVAY<span className="text-violet-400">.</span>
-                </h1>
+                <p className="text-2xl font-light tabular-nums">
+                  {graphData.links.length}
+                </p>
+                <p className="mt-1 text-[9px] text-white/35">
+                  CONNECTIONS
+                </p>
+              </div>
 
-                <p className="mt-1 text-[8px] uppercase tracking-[0.3em] text-white/35">
-                  Spatial memories
+              <div>
+                <p className="text-2xl font-light tabular-nums">
+                  {matchedCount}
+                </p>
+                <p className="mt-1 text-[9px] text-white/35">
+                  MATCHED
                 </p>
               </div>
             </div>
+          </div>
+        </div>
+      )}
 
-            <div className="flex items-center gap-3 rounded-full border border-white/[0.09] bg-black/30 px-4 py-2.5 backdrop-blur-xl">
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-50" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
+      {/* Graph controls */}
+      {!loading && !error && graphData.nodes.length > 0 && (
+        <div className="absolute bottom-6 right-5 z-20 flex flex-col gap-2 md:right-8">
+          <button
+            onClick={() => graphRef.current?.zoom(1.5, 400)}
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.09] bg-[#0B0C11]/85 text-white/60 backdrop-blur-xl transition hover:bg-white/10 hover:text-white"
+            title="Zoom in"
+          >
+            <ZoomIn size={16} />
+          </button>
+
+          <button
+            onClick={() => graphRef.current?.zoom(0.7, 400)}
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.09] bg-[#0B0C11]/85 text-white/60 backdrop-blur-xl transition hover:bg-white/10 hover:text-white"
+            title="Zoom out"
+          >
+            <ZoomOut size={16} />
+          </button>
+
+          <button
+            onClick={resetCamera}
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.09] bg-[#0B0C11]/85 text-white/60 backdrop-blur-xl transition hover:bg-white/10 hover:text-white"
+            title="Fit graph"
+          >
+            <Maximize2 size={15} />
+          </button>
+        </div>
+      )}
+
+      {/* Selected image details */}
+      {selectedNode && (
+        <aside className="absolute right-5 top-[100px] z-30 w-[min(330px,calc(100vw-40px))] overflow-hidden rounded-2xl border border-white/[0.09] bg-[#0C0D12]/95 shadow-2xl shadow-black/50 backdrop-blur-2xl">
+          <div className="flex items-center justify-between border-b border-white/[0.07] px-4 py-3">
+            <span className="text-[9px] tracking-[0.2em] text-white/40">
+              IMAGE DETAILS
+            </span>
+            <button
+              onClick={() => setSelectedNode(null)}
+              className="text-white/40 transition hover:text-white"
+            >
+              <X size={16} />
+            </button>
+          </div>
+
+          <div className="p-4">
+            <img
+              src={selectedNode.url}
+              alt={selectedNode.name}
+              className="h-[190px] w-full rounded-xl border border-white/[0.08] bg-white/[0.03] object-cover"
+            />
+
+            <h3 className="mt-4 break-words text-sm font-medium">
+              {selectedNode.name}
+            </h3>
+
+            <div className="mt-3 flex items-center justify-between">
+              <span className="text-[10px] text-white/40">
+                Face cluster
               </span>
-
-              <span className="text-[9px] uppercase tracking-[0.2em] text-white/55">
-                Spatial engine active
+              <span className="rounded-lg border border-[#C7B58A]/20 bg-[#C7B58A]/[0.08] px-2.5 py-1 text-[10px] text-[#D6C29B]">
+                Group {selectedNode.group + 1}
               </span>
             </div>
-          </header>
-
-          <div className="pointer-events-none absolute right-7 top-24 z-30 flex gap-5 md:right-12">
-            <div className="text-right">
-              <p className="text-xl font-light tabular-nums tracking-tight">
-                {String(totalImages).padStart(2, '0')}
-              </p>
-
-              <p className="mt-1 text-[8px] uppercase tracking-[0.25em] text-white/35">
-                Memories
-              </p>
-            </div>
-
-            <div className="h-9 w-px bg-white/10" />
-
-            <div className="text-right">
-              <p className="text-xl font-light tabular-nums tracking-tight">
-                {String(totalGroups).padStart(2, '0')}
-              </p>
-
-              <p className="mt-1 text-[8px] uppercase tracking-[0.25em] text-white/35">
-                Clusters
-              </p>
-            </div>
-          </div>
-
-          {selected && (
-            <div className="pointer-events-none absolute left-1/2 top-24 z-30 -translate-x-1/2 rounded-full border border-violet-300/20 bg-black/45 px-5 py-2.5 text-[9px] uppercase tracking-[0.2em] text-violet-200/80 backdrop-blur-xl">
-              Memory focused
-            </div>
-          )}
-
-          <div className="absolute bottom-8 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-white/[0.10] bg-[#111018]/75 p-2 shadow-[0_10px_60px_rgba(0,0,0,0.5)] backdrop-blur-2xl">
 
             <button
-              onClick={() => {
-                const camera = graphRef.current?.camera();
-
-                if (camera) {
-                  graphRef.current.cameraPosition({
-                    x: camera.position.x * 0.8,
-                    y: camera.position.y * 0.8,
-                    z: camera.position.z * 0.8,
-                  }, undefined, 400);
-                }
-              }}
-              className="rounded-full px-5 py-2.5 text-[9px] uppercase tracking-[0.18em] text-white/55 transition hover:bg-white/10 hover:text-white"
+              onClick={openImage}
+              className="mt-5 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#D6C29B] text-[11px] font-semibold text-[#171610] transition hover:bg-[#E6D6B4]"
             >
-              Zoom in
-            </button>
-
-            <div className="h-5 w-px bg-white/10" />
-
-            <button
-              onClick={resetView}
-              className="flex items-center gap-2 rounded-full bg-white/[0.08] px-6 py-3 text-[9px] uppercase tracking-[0.2em] text-white/85 transition hover:bg-violet-500/20"
-            >
-              <Sparkles size={13} className="text-violet-300" />
-              Recenter universe
-            </button>
-
-            <div className="h-5 w-px bg-white/10" />
-
-            <button
-              onClick={() => {
-                const camera = graphRef.current?.camera();
-
-                if (camera) {
-                  graphRef.current.cameraPosition({
-                    x: camera.position.x * 1.25,
-                    y: camera.position.y * 1.25,
-                    z: camera.position.z * 1.25,
-                  }, undefined, 400);
-                }
-              }}
-              className="rounded-full px-5 py-2.5 text-[9px] uppercase tracking-[0.18em] text-white/55 transition hover:bg-white/10 hover:text-white"
-            >
-              Zoom out
+              Open original image
+              <ArrowUpRight size={14} />
             </button>
           </div>
-
-          <div className="pointer-events-none absolute bottom-10 right-10 z-20 hidden text-right md:block">
-            <p className="text-[8px] uppercase tracking-[0.24em] text-white/30">
-              Drag to explore
-            </p>
-
-            <p className="mt-2 text-[8px] uppercase tracking-[0.24em] text-white/30">
-              Scroll to navigate · Select a memory
-            </p>
-          </div>
-        </>
+        </aside>
       )}
     </main>
   );
