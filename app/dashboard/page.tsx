@@ -538,17 +538,33 @@ export default function Page() {
                 </p>
               )}
               {collections.map((c) => (
-                <button
+                <div
                   key={c.id}
-                  onClick={() => setActiveCollection(c)}
-                  className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-[11px] transition ${activeCollection?.id === c.id
-                    ? "bg-[#C7B58A]/[0.09] text-[#E2D2AF]"
-                    : "text-[#85878A] hover:bg-white/[0.035] hover:text-white"
+                  className={`group flex items-center gap-2 rounded-lg px-3 py-2 transition ${activeCollection?.id === c.id
+                      ? "bg-[#C7B58A]/[0.09] text-[#E2D2AF]"
+                      : "text-[#85878A] hover:bg-white/[0.035] hover:text-white"
                     }`}
                 >
-                  <Folder size={13} />
-                  <span className="truncate">{c.name}</span>
-                </button>
+                  <button
+                    onClick={() => setActiveCollection(c)}
+                    className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  >
+                    <Folder size={13} className="shrink-0" />
+                    <span className="truncate text-[11px]">{c.name}</span>
+                  </button>
+
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      sessionStorage.setItem("activeCollectionId", c.id);
+                      router.push("/graph");
+                    }}
+                    title="View collection graph"
+                    className="shrink-0 rounded-md p-1.5 text-[#777B80] opacity-0 transition hover:bg-[#C7B58A]/10 hover:text-[#D6C29B] group-hover:opacity-100"
+                  >
+                    <Network size={14} />
+                  </button>
+                </div>
               ))}
             </div>
           </div>

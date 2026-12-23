@@ -64,8 +64,6 @@ const MAX_CONNECTIONS_PER_NODE = 3;
 
 const GOLD = "#D6C29B";
 
-// Convert the embedding returned by Supabase into a number array.
-// Supports JSON arrays and pgvector-style strings.
 function parseEmbedding(value: unknown): number[] | null {
   try {
     let parsed = value;
@@ -106,8 +104,6 @@ function faceDistance(a: number[], b: number[]) {
   return Math.sqrt(sum);
 }
 
-// Build face-match connections using the embeddings already saved
-// in your Images table.
 function buildGraph(assets: Asset[]): GraphData {
   const nodes: GraphNode[] = assets.map((asset) => ({
     id: asset.id,
